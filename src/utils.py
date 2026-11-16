@@ -94,6 +94,10 @@ def html_to_plain_text(html_str):
         if not re.search(r'<[^>]+>', html_str):
             return html_str
 
+        m = re.match(r'^([^<]*)<', html_str)
+        if m and '{' in m.group(1) and '}' in m.group(1):
+            html_str = html_str[m.end(1):]
+
         soup = BeautifulSoup(html_str, "html.parser")
         return soup.get_text()
 
