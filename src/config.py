@@ -29,6 +29,7 @@ CSV_REPORT_FOLDER = os.path.join(DATA_FOLDER, "csv_reports")
 JSON_REPORT_FOLDER = os.path.join(DATA_FOLDER, "json_reports")
 CONFIG_FOLDER = os.path.join(DATA_FOLDER, "config")
 SETTINGS_YAML = os.path.join(CONFIG_FOLDER, "settings.yaml")
+FEED_RULES_FILE = os.path.join(CONFIG_FOLDER, "feed_rules.yaml")
 RSS_SOURCES = os.path.join(DATA_FOLDER, "rss_sources")
 OPML_FILENAME = os.path.join(RSS_SOURCES, "cybersecnews-sources.opml")
 CACHE_FOLDER = os.path.join(DATA_FOLDER, "cache")
@@ -39,6 +40,7 @@ CSV_REPORT_FOLDER = os.path.abspath(CSV_REPORT_FOLDER)
 JSON_REPORT_FOLDER = os.path.abspath(JSON_REPORT_FOLDER)
 OPML_FILENAME = os.path.abspath(OPML_FILENAME)
 SETTINGS_YAML = os.path.abspath(SETTINGS_YAML)
+FEED_RULES_FILE = os.path.abspath(FEED_RULES_FILE)
 
 # Default start and end offsets (in days) relative to today
 DEFAULT_START = 1
@@ -74,23 +76,6 @@ DEFAULT_REQUEST_HEADERS = {
 }
 HTTP_REQUEST_TIMEOUT = 10  # seconds
 
-EXCLUDE_KEYWORDS = [
-    'sponsored',
-    'advertisement',
-    'giveaway',
-    'clickbait',
-    'advertorial',
-    'paid content'
-]
-
-KEYWORD_EXCEPTIONS = {
-    'sponsored': ['state-sponsored']
-}
-
-CYBERSECURITY_KEYWORDS = {
-    'security'
-}
-
 #default options for args
 PRINT_RETRIEVED = False
 PRINT_SKIPPED = False
@@ -99,15 +84,10 @@ ORDER_BY = "date"
 OUTPUT_FORMAT = "html"
 ALIGN_START_TO_MIDNIGHT = False
 ALIGN_END_TO_MIDNIGHT = False
-EXCLUDE_KEYWORDS = False
-EXCLUDE_KEYWORDS_FILE = None
-AGGRESSIVE_FILTERING = False
-AGGRESSIVE_KEYWORDS_FILE = None
 HTML_IMG = False
 IGNORE_CACHE = False
 NO_CONDITIONAL_CACHE = True
-IGNORE_TITLES = False
-IGNORE_TITLES_FILE = None
+DRY_RUN = False
 
 # Keys used in RSS feed entries
 SUMMARY_KEY = "summary"
@@ -116,6 +96,9 @@ UPDATED_PARSED_KEY = "updated_parsed"
 FEED_URL_KEY = "feed_url"
 XMLURL_KEY = "xmlUrl"
 TITLE_KEY = "title"
+AUTHOR_KEY = "author"
+TAGS_KEY = "tags"
+TERM_KEY = "term"
 BODY_KEY = "body"
 OUTLINE_KEY = "outline"
 TEXT_KEY = "text"
@@ -183,10 +166,6 @@ def build_user_options():
         "ALIGN_END_TO_MIDNIGHT": UserOption("ALIGN_END_TO_MIDNIGHT", ALIGN_END_TO_MIDNIGHT, "align_end_to_midnight", "align-end-to-midnight"),
         "HTML_IMG": UserOption("HTML_IMG", HTML_IMG, "html_img", "html-img"),
         "MAX_LENGTH_DESCRIPTION": UserOption("MAX_LENGTH_DESCRIPTION", MAX_LENGTH_DESCRIPTION, "max_length_description", "max-length-description"),
-        "EXCLUDE_KEYWORDS": UserOption("EXCLUDE_KEYWORDS", EXCLUDE_KEYWORDS, "exclude_keywords", "exclude-keywords"),
-        "EXCLUDE_KEYWORDS_FILE": UserOption("EXCLUDE_KEYWORDS_FILE", EXCLUDE_KEYWORDS_FILE, "exclude_keywords_file", "exclude-keywords-file"),
-        "AGGRESSIVE_FILTERING": UserOption("AGGRESSIVE_FILTERING", AGGRESSIVE_FILTERING, "aggressive_filtering", "aggressive-filtering"),
-        "AGGRESSIVE_KEYWORDS_FILE": UserOption("AGGRESSIVE_KEYWORDS_FILE", AGGRESSIVE_KEYWORDS_FILE, "aggressive_keywords_file", "aggressive-keywords-file"),
         "PRINT_RETRIEVED": UserOption("PRINT_RETRIEVED", PRINT_RETRIEVED, "print_retrieved", "print-retrieved"),
         "PRINT_SKIPPED": UserOption("PRINT_SKIPPED", PRINT_SKIPPED, "print_skipped", "print-skipped"),
         "ORDER_BY": UserOption("ORDER_BY", ORDER_BY, "order_by", "order-by"),
@@ -197,6 +176,6 @@ def build_user_options():
         "SINGLE_FEED_CHECK": UserOption("SINGLE_FEED_CHECK", SINGLE_FEED_CHECK, "single_feed_check", "single-feed-check", cli_only=True),
         "SETTINGS_YAML": UserOption("SETTINGS_YAML", SETTINGS_YAML, "settings_yaml", "settings-yaml", cli_only=True),
         "MAX_CONCURRENT_TASKS": UserOption("MAX_CONCURRENT_TASKS", MAX_CONCURRENT_TASKS, "max_concurrent_tasks", None, yaml_only=True),
-        "IGNORE_TITLES": UserOption("IGNORE_TITLES", IGNORE_TITLES, "ignore_titles", "ignore-titles" ),
-        "IGNORE_TITLES_FILE": UserOption("IGNORE_TITLES_FILE", IGNORE_TITLES_FILE, "ignore_titles_file","ignore-titles-file"),
+        "FEED_RULES_FILE": UserOption("FEED_RULES_FILE", FEED_RULES_FILE, "feed_rules_file", "feed-rules-file"),
+        "DRY_RUN": UserOption("DRY_RUN", DRY_RUN, "dry_run", "dry-run"),
     }

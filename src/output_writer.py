@@ -17,29 +17,39 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 import csv
-import json
 import html
+import json
 
 from .config import (
-    TEMPLATE_HTML_FILE, TITLE_KEY, LINK_KEY, DESCRIPTION_KEY, PUBLISHED_DATE_KEY,
-    CHANNEL_IMAGE_KEY, FEED_TITLE_KEY, TEXT_DATE_FORMAT_PRINT_SHORT, TIMEZONE_PRINT, TEXT_DATE_FORMAT_JSON
+    CHANNEL_IMAGE_KEY,
+    DESCRIPTION_KEY,
+    FEED_TITLE_KEY,
+    LINK_KEY,
+    PUBLISHED_DATE_KEY,
+    TEMPLATE_HTML_FILE,
+    TEXT_DATE_FORMAT_JSON,
+    TEXT_DATE_FORMAT_PRINT_SHORT,
+    TIMEZONE_PRINT,
+    TITLE_KEY,
 )
-from .utils import sanitize_for_html, get_website_name
+from .utils import get_website_name, sanitize_for_html
+
 
 def convert_feed_to_json_obj(posts, current_date, start_date, end_date, opml_text, opml_title, opml_category):
     """Converts RSS entries to a JSON-serialisable object."""
     try:
+
         json_items = [
             {
                 "title": html.unescape(html.unescape(post.get(TITLE_KEY, "").strip())),
                 "link": post.get(LINK_KEY, ""),
                 "published": post[PUBLISHED_DATE_KEY].strftime(TEXT_DATE_FORMAT_JSON),
                 "source": get_website_name(post[LINK_KEY]),
+                "source_name": post.get(FEED_TITLE_KEY, ""),
                 "description": html.unescape(post.get(DESCRIPTION_KEY, "").strip())
             }
             for post in sorted(posts, key=lambda p: p[PUBLISHED_DATE_KEY], reverse=True)
         ]
-
         data = {
             "start_date": start_date,
             "end_date": end_date,

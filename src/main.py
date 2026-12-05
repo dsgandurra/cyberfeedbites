@@ -16,56 +16,51 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+import argparse
 import os
 import re
-from datetime import datetime, time as dt_time, timezone, timedelta
-import time
-import argparse
-import traceback
 import sys
+import time
+import traceback
 from collections import defaultdict
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
 
-from .rss_reader import process_rss_feed, check_rss_health, check_single_feed, FeedOptions
-from .output_writer import write_feed_to_html, write_feed_to_csv, write_feed_to_json, convert_feed_to_json_obj
 from .config import (
-    MAX_DAYS_BACK,
-    MAX_START_DAYS,
-    MAX_END_DAYS,
-    OPML_FILENAME,
-    HTML_REPORT_FOLDER,
     CSV_REPORT_FOLDER,
-    JSON_REPORT_FOLDER,
-    DEFAULT_START,
-    DEFAULT_END,
-    TEXT_DATE_FORMAT_FILE,
-    TEXT_DATE_FORMAT_PRINT,
-    TEXT_DATE_FORMAT_JSON,
     FEED_SEPARATOR,
-    TIMEZONE_PRINT,
-    MAX_LENGTH_DESCRIPTION,
-    MAX_ALLOWED_LENGTH_DESCRIPTION,
-    EXCLUDE_KEYWORDS,
     FEED_TITLE_KEY,
     FEED_URL_KEY,
-    CYBERSECURITY_KEYWORDS,
-    OUTPUT_FORMAT,
-    ALIGN_START_TO_MIDNIGHT,
-    ALIGN_END_TO_MIDNIGHT,
-    HTML_IMG,
-    EXCLUDE_KEYWORDS_FILE,
-    AGGRESSIVE_FILTERING,
-    AGGRESSIVE_KEYWORDS_FILE,
-    PRINT_RETRIEVED,
-    PRINT_SKIPPED,
-    ORDER_BY,
-    IGNORE_CACHE,
-    NO_CONDITIONAL_CACHE,
-    CHECK_FEEDS,
-    SETTINGS_YAML,
-    build_user_options
+    HTML_REPORT_FOLDER,
+    JSON_REPORT_FOLDER,
+    MAX_ALLOWED_LENGTH_DESCRIPTION,
+    MAX_DAYS_BACK,
+    MAX_END_DAYS,
+    MAX_START_DAYS,
+    TEXT_DATE_FORMAT_FILE,
+    TEXT_DATE_FORMAT_JSON,
+    TEXT_DATE_FORMAT_PRINT,
+    TIMEZONE_PRINT,
+    build_user_options,
 )
-from .utils import print_feed_details, load_yaml_config, load_ignore_titles
+from .output_writer import (
+    convert_feed_to_json_obj,
+    write_feed_to_csv,
+    write_feed_to_html,
+    write_feed_to_json,
+)
+from .rss_reader import (
+    FeedOptions,
+    check_rss_health,
+    check_single_feed,
+    process_rss_feed,
+)
+from .utils import (
+    load_feed_rules,
+    load_yaml_config,
+    print_feed_details,
+)
+
 
 def validate_start(value):
     value = int(value)
@@ -189,34 +184,6 @@ def parse_arguments(user_options, argv=None):
     )
 
     parser.add_argument(
-        f"--{user_options['EXCLUDE_KEYWORDS'].cli_name}",
-        action="store_true",
-        default=user_options['EXCLUDE_KEYWORDS'].value,
-        help=f"Enable exclusion of articles containing specific keywords. Default is {user_options['EXCLUDE_KEYWORDS'].value}."
-    )
-
-    parser.add_argument(
-        f"--{user_options['EXCLUDE_KEYWORDS_FILE'].cli_name}",
-        type=str,
-        default=user_options['EXCLUDE_KEYWORDS_FILE'].value,
-        help=f"Path to a file containing keywords to exclude, one per line. Default is {user_options['EXCLUDE_KEYWORDS_FILE'].value}."
-    )
-
-    parser.add_argument(
-        f"--{user_options['AGGRESSIVE_FILTERING'].cli_name}",
-        action="store_true",
-        default=user_options['AGGRESSIVE_FILTERING'].value,
-        help=f"Enable removal of articles that do NOT include any security keywords. Default is {user_options['AGGRESSIVE_FILTERING'].value}."
-    )
-
-    parser.add_argument(
-        f"--{user_options['AGGRESSIVE_KEYWORDS_FILE'].cli_name}",
-        type=str,
-        default=user_options['AGGRESSIVE_KEYWORDS_FILE'].value,
-        help=f"Path to a file containing security keywords to keep, one per line. Default is {user_options['AGGRESSIVE_KEYWORDS_FILE'].value}."
-    )
-
-    parser.add_argument(
         f"--{user_options['PRINT_RETRIEVED'].cli_name}",
         action="store_true",
         default=user_options['PRINT_RETRIEVED'].value,
@@ -286,17 +253,17 @@ def parse_arguments(user_options, argv=None):
     )
 
     parser.add_argument(
-        f"--{user_options['IGNORE_TITLES'].cli_name}",
-        action="store_true",
-        default=user_options['IGNORE_TITLES'].value,
-        help=f"Enable ignoring articles with titles listed in file. Default is {user_options['IGNORE_TITLES'].value}."
+    f"--{user_options['FEED_RULES_FILE'].cli_name}",
+    type=str,
+    default=user_options['FEED_RULES_FILE'].value,
+    help=f"Path to feed filtering rules YAML file. Default is '{user_options['FEED_RULES_FILE'].value}'."
     )
 
     parser.add_argument(
-        f"--{user_options['IGNORE_TITLES_FILE'].cli_name}",
-        type=str,
-        default=user_options['IGNORE_TITLES_FILE'].value,
-        help=f"Path to file containing titles to ignore (one per line). Default is {user_options['IGNORE_TITLES_FILE'].value}."
+        f"--{user_options['DRY_RUN'].cli_name}",
+        action="store_true",
+        default=user_options['DRY_RUN'].value,
+        help="Show which articles would be skipped by feed rules without applying them."
     )
 
     args = parser.parse_args(argv)
@@ -338,7 +305,8 @@ def print_summary(
 
     print(f"Articles received/retrieved/skipped: {total_received}/{len(entries)}/{len(skipped_entries)}")
 
-    if print_retrieved_entries:
+    if print_retrieved_entries and entries:
+        print("\n========== RETRIEVED ARTICLES ==========")
         grouped_entries = defaultdict(list)
         for entry in entries:
             key = (entry[FEED_TITLE_KEY], entry[FEED_URL_KEY])
@@ -348,7 +316,8 @@ def print_summary(
             articles = grouped_entries[(feedtitle, feed_url)]
             print_feed_details(feedtitle, feed_url, articles)
 
-    if print_skipped_entries:
+    if print_skipped_entries and skipped_entries:
+        print("\n========== SKIPPED ARTICLES ==========")
         grouped_skipped_entries = defaultdict(list)
         for skipped in skipped_entries:
             key = (skipped[FEED_TITLE_KEY], skipped[FEED_URL_KEY])
@@ -437,6 +406,8 @@ def run_cyberfeedbites(argv=None, return_raw_json=False):
 def run_main_logic(user_options, return_raw_json=False):
     try:
         opml_filename = user_options["OPML_FILENAME"].value
+        feed_rules_file = user_options["FEED_RULES_FILE"].value
+        feed_rules = load_feed_rules(feed_rules_file)
 
         max_length_description = user_options["MAX_LENGTH_DESCRIPTION"].value
         output_format_option = user_options["OUTPUT_FORMAT"].value
@@ -448,34 +419,6 @@ def run_main_logic(user_options, return_raw_json=False):
         html_folder = user_options["HTML_REPORT_FOLDER"].value or HTML_REPORT_FOLDER
         csv_folder = user_options["CSV_REPORT_FOLDER"].value or CSV_REPORT_FOLDER
         json_folder = user_options["JSON_REPORT_FOLDER"].value or JSON_REPORT_FOLDER
-
-        aggressive_filtering = user_options["AGGRESSIVE_FILTERING"].value
-        aggressive_keywords = []
-
-        if aggressive_filtering:
-            aggressive_file = user_options["AGGRESSIVE_KEYWORDS_FILE"].value
-            if aggressive_file:
-                try:
-                    with open(aggressive_file, "r", encoding="utf-8") as f:
-                        aggressive_keywords = [line.strip().lower() for line in f if line.strip()]
-                except Exception as e:
-                    print(f"Error reading aggressive keywords file '{aggressive_file}': {e}")
-                    return 1
-            else:
-                aggressive_keywords = [kw.lower() for kw in CYBERSECURITY_KEYWORDS]
-
-        exclude_keywords = []
-        if user_options["EXCLUDE_KEYWORDS"].value:
-            exclude_file = user_options["EXCLUDE_KEYWORDS_FILE"].value
-            if exclude_file:
-                try:
-                    with open(exclude_file, "r", encoding="utf-8") as f:
-                        exclude_keywords = [line.strip().lower() for line in f if line.strip()]
-                except Exception as e:
-                    print(f"Error reading exclude keywords file '{exclude_file}': {e}")
-                    return 1
-            else:
-                exclude_keywords = [kw.lower() for kw in EXCLUDE_KEYWORDS]
 
         print_retrieved_entries = user_options["PRINT_RETRIEVED"].value
         print_skipped_entries = user_options["PRINT_SKIPPED"].value
@@ -502,22 +445,25 @@ def run_main_logic(user_options, return_raw_json=False):
         start_date_string_print_json = start_date.strftime(TEXT_DATE_FORMAT_JSON)
         end_date_string_print_json = end_date.strftime(TEXT_DATE_FORMAT_JSON)
 
-        ignore_titles_set = load_ignore_titles(user_options)
-
         feed_options = FeedOptions(
             start_date=start_date,
             end_date=end_date,
             max_length_description=max_length_description,
-            exclude_keywords=exclude_keywords,
-            aggressive_keywords=aggressive_keywords,
             ignore_cache=ignore_cache,
             no_conditional_cache=no_conditional_cache,
-            print_rss_processing_status = print_rss_processing_status,
-            ignore_titles=user_options["IGNORE_TITLES"].value,
-            ignore_titles_set=ignore_titles_set
+            print_rss_processing_status=print_rss_processing_status,
+            feed_rules=feed_rules,
+            dry_run=user_options["DRY_RUN"].value
         )
 
-        all_entries, skipped_entries, icon_map, opml_text, opml_title, opml_category, errors = process_rss_feed(user_options["OPML_FILENAME"].value, feed_options)
+        try:
+            all_entries, skipped_entries, icon_map, opml_text, opml_title, opml_category, errors = process_rss_feed(
+                user_options["OPML_FILENAME"].value,
+                feed_options
+            )
+        except ValueError as e:
+            print(f"ERROR: {e}")
+            return
 
         base = opml_category or opml_text
         if not base:

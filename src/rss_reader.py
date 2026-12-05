@@ -16,42 +16,71 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-import xml.etree.ElementTree as ET
-import os
-from datetime import datetime, timezone
-import aiohttp
 import asyncio
-import feedparser
-import re
 import hashlib
-from pathlib import Path
-from dataclasses import dataclass
-from typing import Set
+import os
+import re
+import xml.etree.ElementTree as ET
 from collections import Counter
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+
+import aiohttp
+import feedparser
 import keyring
 
-from .utils import get_description, clean_articles, format_title_for_print, get_published_date, normalise_text, html_to_plain_text
 from .config import (
-    XMLURL_KEY, UPDATED_PARSED_KEY, FEED_URL_KEY, BODY_KEY, OUTLINE_KEY, 
-    TEXT_KEY, TITLE_KEY, LINK_KEY, DESCRIPTION_KEY, PUBLISHED_DATE_KEY, 
-    CHANNEL_IMAGE_KEY, ICON_URL_KEY, IMAGE_KEY, ICON_KEY, FEED_TITLE_KEY,
-    LOGO_KEY, HREF_KEY, URL_KEY, CATEGORY_KEY, DEFAULT_REQUEST_HEADERS, 
-    HTTP_REQUEST_TIMEOUT, SKIPPED_REASON, MAX_CONCURRENT_TASKS,
-    CACHE_FOLDER, CACHE_MAX_AGE_SECONDS, STALE_DAYS_THRESHOLD, KEYRING_ADDRESS
+    AUTHOR_KEY,
+    BODY_KEY,
+    CACHE_FOLDER,
+    CACHE_MAX_AGE_SECONDS,
+    CATEGORY_KEY,
+    CHANNEL_IMAGE_KEY,
+    DEFAULT_REQUEST_HEADERS,
+    DESCRIPTION_KEY,
+    FEED_TITLE_KEY,
+    FEED_URL_KEY,
+    HREF_KEY,
+    HTTP_REQUEST_TIMEOUT,
+    ICON_KEY,
+    ICON_URL_KEY,
+    IMAGE_KEY,
+    KEYRING_ADDRESS,
+    LINK_KEY,
+    LOGO_KEY,
+    MAX_CONCURRENT_TASKS,
+    OUTLINE_KEY,
+    PUBLISHED_DATE_KEY,
+    SKIPPED_REASON,
+    STALE_DAYS_THRESHOLD,
+    TAGS_KEY,
+    TERM_KEY,
+    TEXT_KEY,
+    TITLE_KEY,
+    UPDATED_PARSED_KEY,
+    URL_KEY,
+    XMLURL_KEY,
 )
+from .utils import (
+    clean_articles,
+    format_title_for_print,
+    get_description,
+    get_published_date,
+    normalise_text,
+)
+
 
 @dataclass
 class FeedOptions:
     start_date: datetime
     end_date: datetime
     max_length_description: int
-    exclude_keywords: Set[str]
-    aggressive_keywords: Set[str]
     ignore_cache: bool
     no_conditional_cache: bool
     print_rss_processing_status: bool
-    ignore_titles: bool
-    ignore_titles_set: Set[str]
+    feed_rules: dict
+    dry_run: bool
 
 def process_rss_feed(opml_filename: str, options: FeedOptions):
     """Handles the RSS feed processing asynchronously via run_feeds."""
@@ -65,6 +94,8 @@ def process_rss_feed(opml_filename: str, options: FeedOptions):
     except Exception as e:
         raise RuntimeError(f"Error reading OPML file '{opml_filename}': {e}") from e
   
+    validate_feed_rule_names(feeds, options.feed_rules)
+
     all_entries, skipped_entries, errors = asyncio.run(
         process_all_feeds(feeds, options)
     )
@@ -132,95 +163,134 @@ def clean_feed_content(content):
     
     return text.encode('utf-8')
 
-def matches_aggressive_keywords(tags, combined_text, aggressive_keywords):
-    """
-    Returns True if any aggressive keyword is found in tags or combined_text,
-    or if aggressive_keywords is empty (no filtering needed).
-    """
-    if not aggressive_keywords:
-        return True
+def validate_feed_rule_names(feeds, feed_rules):
+    """Validate feed names configured in feed rules against OPML feeds."""
 
-    aggressive_keywords_lower = {kw.lower() for kw in aggressive_keywords}
+    opml_feed_names = [
+        text.strip().lower()
+        for text, url in feeds
+        if text
+    ]
 
-    # Check tags: any aggressive keyword in any tag's 'term' (case-insensitive)
-    if any(
-        keyword in tag.get('term', '').lower()
-        for tag in tags
-        for keyword in aggressive_keywords_lower
-    ):
-        return True
+    configured_feed_names = feed_rules.get("feeds", {})
+    configured_feed_names_normalised = {
+        name.strip().lower()
+        for name in configured_feed_names
+    }
 
-    # Check combined_text for any aggressive keyword
-    combined_text_lower = combined_text.lower()
-    if any(keyword in combined_text_lower for keyword in aggressive_keywords_lower):
-        return True
+    for configured_name in configured_feed_names:
+        normalised_name = configured_name.strip().lower()
+
+        if normalised_name not in opml_feed_names:
+            print(
+                f"WARNING: Feed '{configured_name}' is configured in "
+                "feed_rules.yaml but was not found in the OPML file."
+            )
+
+    duplicate_names = {
+        name
+        for name in opml_feed_names
+        if opml_feed_names.count(name) > 1
+    }
+
+    for duplicate_name in duplicate_names:
+        if duplicate_name in configured_feed_names_normalised:
+            raise ValueError(
+                f"Duplicate OPML feed name '{duplicate_name}' has "
+                "feed-specific rules configured."
+            )
+
+def get_feed_rule_field_value(entry, field):
+    """Get an article field value for feed rule evaluation."""
+
+    if field == "title":
+        return entry.get(TITLE_KEY, "")
+
+    if field == "link":
+        return entry.get(LINK_KEY, "")
+
+    if field == "description":
+        return entry.get(DESCRIPTION_KEY, "")
+
+    if field == "author":
+        return entry.get(AUTHOR_KEY, "")
+
+    if field == "tags":
+        tags = entry.get(TAGS_KEY, [])
+
+        return [
+            tag.get(TERM_KEY, "")
+            for tag in tags
+            if isinstance(tag, dict)
+        ]
+
+    return ""
+
+def evaluate_feed_rule(entry, rule):
+    """Check whether an article matches a feed filtering rule."""
+
+    field_value = get_feed_rule_field_value(entry, rule["field"])
+    expected_value = rule["value"].strip().lower()
+
+    if isinstance(field_value, list):
+        field_value = " ".join(str(value) for value in field_value)
+
+    field_value = str(field_value or "").strip().lower()
+
+    if rule["operator"] == "contains":
+        return expected_value in field_value
+
+    if rule["operator"] == "starts_with":
+        return field_value.startswith(expected_value)
+
+    if rule["operator"] == "has_term":
+        terms = re.findall(r"\w+", field_value)
+        expected_terms = re.findall(r"\w+", expected_value)
+        return bool(expected_terms) and all(
+            term in terms for term in expected_terms
+        )
 
     return False
 
-def matches_exclude_keywords(text: str, exclude_keywords: set[str], exceptions: dict[str, list[str]] = None) -> str | None:
-    """
-    Returns the first matched keyword from exclude_keywords in text,
-    considering exceptions (words or phrases that override exclusion).
-    If no keyword matches, returns None.
-    
-    exceptions format: {keyword: [list of exception substrings]}
-    e.g. {'sponsored': ['state-sponsored', 'self-sponsored']}
-    """
-    text_lower = text.lower()
-    exceptions = exceptions or {}
+def get_applicable_feed_rules(feed_title, feed_rules):
+    """Return global and feed-specific ignore rules."""
 
-    for keyword in exclude_keywords:
-        if keyword in text_lower:
-            exception_phrases = exceptions.get(keyword, [])
-            if any(exc in text_lower for exc in exception_phrases):
-                continue
-            return keyword
+    global_rules = feed_rules.get("global", {}).get("ignore", [])
+
+    feeds_rules = feed_rules.get("feeds", {})
+    normalised_feed_title = feed_title.strip().lower()
+
+    feed_specific_rules = []
+
+    for configured_feed_name, configured_rules in feeds_rules.items():
+        if configured_feed_name.strip().lower() == normalised_feed_title:
+            feed_specific_rules = configured_rules.get("ignore", [])
+            break
+
+    return global_rules + feed_specific_rules
+
+def find_matching_feed_rule(entry, rules):
+    """Return the first matching ignore rule, if any."""
+
+    for rule in rules:
+        if evaluate_feed_rule(entry, rule):
+            return rule
+
     return None
-
-def strip_ellipsis(s: str) -> str:
-    s = normalise_text(s).lower()
-    if s.endswith("..."):
-        return s[:-3].rstrip()
-    return s
-
-
-def is_ignored_title(title: str, ignored_titles: set[str]) -> bool:
-    if not ignored_titles:
-        return False
-
-    title_cmp = strip_ellipsis(title)
-
-    for ignored in ignored_titles:
-        ignored_cmp = strip_ellipsis(ignored)
-
-        if title_cmp == ignored_cmp:
-            return True
-
-        if title_cmp.startswith(ignored_cmp) or ignored_cmp.startswith(title_cmp):
-            return True
-
-    return False
 
 def process_feed_entries(
     feed,
+    feedtitle,
     feed_url,
     start_date,
     end_date,
-    exclude_keywords,
-    aggressive_keywords,
     max_length_description,
-    ignored_titles
+    feed_rules,
+    dry_run
 ):
-    exclude_keywords_lower = {kw.lower() for kw in exclude_keywords or []}
-    aggressive_keywords_lower = {kw.lower() for kw in aggressive_keywords or []}
-
-    exclude_pattern = (
-        re.compile(r'\b(?:' + '|'.join(re.escape(kw) for kw in exclude_keywords_lower) + r')\b')
-        if exclude_keywords_lower else None
-    )
-    aggressive_pattern = (
-        re.compile(r'\b(?:' + '|'.join(re.escape(kw) for kw in aggressive_keywords_lower) + r')\b')
-        if aggressive_keywords_lower else None
+    applicable_feed_rules = get_applicable_feed_rules(
+        feedtitle,
+        feed_rules
     )
 
     # Channel last updated date
@@ -240,48 +310,45 @@ def process_feed_entries(
 
     recent_articles = []
     skipped_articles = []
-    skipped_ignored_title_counts = Counter()
+
+    feed_rule_skip_counts = Counter()
+    dry_run_matches = []
 
     for entry in feed.entries:
         published_date = get_published_date(entry, fallback_to_now=False)
         if not published_date or not (start_date <= published_date <= end_date):
             continue
 
+        matching_rule = find_matching_feed_rule(
+            entry,
+            applicable_feed_rules
+        )
+
+        if matching_rule:
+            rule_name = matching_rule["name"]
+            feed_rule_skip_counts[rule_name] += 1
+
+            if dry_run:
+                dry_run_matches.append({
+                    TITLE_KEY: normalise_text(entry.get(TITLE_KEY, '')),
+                    LINK_KEY: entry.get(LINK_KEY, ''),
+                    "matched_rule": rule_name
+                })
+            else:
+                article_data = {
+                    FEED_URL_KEY: feed_url,
+                    TITLE_KEY: normalise_text(entry.get(TITLE_KEY, '')),
+                    LINK_KEY: entry.get(LINK_KEY, ''),
+                    DESCRIPTION_KEY: get_description(entry),
+                    PUBLISHED_DATE_KEY: published_date,
+                    CHANNEL_IMAGE_KEY: channel_image,
+                    SKIPPED_REASON: f"Feed rule: {rule_name}"
+                }
+                skipped_articles.append(article_data)
+                continue
+
         title = normalise_text(entry.get(TITLE_KEY, ''))
         description = get_description(entry)
-
-        if ignored_titles and is_ignored_title(title, ignored_titles):
-            skipped_ignored_title_counts[title] += 1
-            article_data = {
-                FEED_URL_KEY: feed_url,
-                TITLE_KEY: title,
-                LINK_KEY: entry.get(LINK_KEY, ''),
-                DESCRIPTION_KEY: description,
-                PUBLISHED_DATE_KEY: published_date,
-                CHANNEL_IMAGE_KEY: channel_image,
-                SKIPPED_REASON: "Ignored title"
-            }
-            skipped_articles.append(article_data)
-            continue
-
-        category = normalise_text(entry.get(CATEGORY_KEY, ''))
-        tags = entry.get('tags', [])
-
-        # Lowercase combined text once
-        combined_text = (title + " " + category + " " + description).lower()
-
-        # Aggressive keyword check
-        if aggressive_pattern:
-            aggressive_keyword_found = bool(aggressive_pattern.search(combined_text))
-        else:
-            aggressive_keyword_found = True  # no filtering if no aggressive keywords
-
-        # Exclude keyword check
-        if exclude_pattern:
-            match = exclude_pattern.search(combined_text)
-            matched_keyword = match.group(0) if match else None
-        else:
-            matched_keyword = None
 
         article_data = {
             FEED_URL_KEY: feed_url,
@@ -292,23 +359,25 @@ def process_feed_entries(
             CHANNEL_IMAGE_KEY: channel_image
         }
 
-        if not aggressive_keyword_found:
-            article_data[SKIPPED_REASON] = "No cybersecurity keyword found"
-            skipped_articles.append(article_data)
-        elif matched_keyword:
-            article_data[SKIPPED_REASON] = f"Matched keyword: {matched_keyword}"
-            skipped_articles.append(article_data)
-        else:
-            recent_articles.append(article_data)
+        recent_articles.append(article_data)
+
+    if feed_rule_skip_counts:
+        print(f"\nFeed rule matches for {feedtitle}:")
+
+        for rule_name, count in sorted(feed_rule_skip_counts.items()):
+            print(f"  {rule_name}: {count}")
+
+    if dry_run_matches:
+        print(f"\n[DRY RUN] Articles that would be skipped for {feedtitle}:")
+
+        for article in dry_run_matches:
+            print(
+                f"  [{article['matched_rule']}] "
+                f"{article[TITLE_KEY]} | {article[LINK_KEY]}"
+            )
 
     recent_articles_cleaned = clean_articles(recent_articles, max_length_description)
     skipped_articles_cleaned = clean_articles(skipped_articles, max_length_description)
-
-    #for title, count in skipped_ignored_title_counts.items():
-    #    if count == 1:
-    #        print(f"Skipped title: {title} (reason: ignored title)")
-    #    else:
-    #        print(f"Skipped title: {title} (reason: ignored title, {count} times)")
 
     return recent_articles_cleaned, skipped_articles_cleaned
 
@@ -424,13 +493,13 @@ async def retrieve_and_process_feed(session, feedtitle, feed_url, options: FeedO
         recent_articles, skipped_articles = await asyncio.to_thread(
             process_feed_entries,
             feed,
+            feedtitle,
             feed_url,
             options.start_date,
             options.end_date,
-            set(k.lower() for k in options.exclude_keywords or []),
-            set(k.lower() for k in options.aggressive_keywords or []),
             options.max_length_description,
-            options.ignore_titles_set,
+            options.feed_rules,
+            options.dry_run
         )
 
         # Annotate with feed metadata
@@ -561,7 +630,7 @@ def check_single_feed(feed_url: str, feed_title: str = None, ignore_cache: bool 
 
         for entry in feed.entries:
             published = get_published_date(entry, fallback_to_now=False)
-            title = entry.get('title', 'No Title')
+            title = entry.get(TITLE_KEY, 'No Title')
 
             if published:
                 latest_str = published.strftime("%Y-%m-%d %H:%M")
@@ -572,7 +641,7 @@ def check_single_feed(feed_url: str, feed_title: str = None, ignore_cache: bool 
 
             print(f"{latest_str} | {title}")
 
-        feed_link = feed.feed.get('link')
+        feed_link = feed.feed.get(LINK_KEY)
         if not feed_link:
             # fallback: extract domain from feed URL
             from urllib.parse import urlparse

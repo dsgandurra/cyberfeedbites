@@ -35,18 +35,6 @@
 # Maximum length of entry description
 #max_length_description: 200
 
-# Exclude entries containing these keywords
-#exclude_keywords: false
-
-# File containing exclude keywords
-#exclude_keywords_file: null
-
-# Aggressive filtering
-#aggressive_filtering: false
-
-# File containing aggressive keywords
-#aggressive_keywords_file: null
-
 # Print retrieved entries
 #print_retrieved: false
 

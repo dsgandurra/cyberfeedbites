@@ -14,7 +14,9 @@ CyberFeedBites is suited to cases where a lightweight, cybersecurity-focused RSS
 - Includes a customisable OPML file with a list of curated cybersecurity RSS sources.  
 - Generates HTML, JSON and CSV files with news titles, brief descriptions, and links to articles, sorted by date, providing an overview of the latest cybersecurity news.  
 - Provides configurable date range for fetching news.  
-- Allows filtering of articles by keywords or excluding unwanted content (e.g., sponsored or clickbait articles).  
+- Supports configurable global and feed-specific article filtering rules based on title, link, description, author and tags.
+- Supports case-insensitive matching with `contains`, `starts_with` and `has_term` operators.
+- Includes a dry-run mode to preview which articles would be skipped without applying filtering rules.
 - Supports quick RSS feed health checks without downloading all articles.  
 - Uses caching to reduce repeated HTTP requests and speed up fetching.  
 - Supports asynchronous HTTP fetching using `aiohttp` for improved performance.
@@ -62,9 +64,7 @@ Dependencies are defined in requirements.txt.
 Run CyberFeedBites with optional parameters:
 
   ```bash
-  python -m cyberfeedbites.src.main [-h] [--start START] [--end END] [--opml-filename OPML_FILENAME] [--output-format [OUTPUT_FORMAT]] [--output-html-folder OUTPUT_HTML_FOLDER] [--output-csv-folder OUTPUT_CSV_FOLDER] [--output-json-folder OUTPUT_JSON_FOLDER] [--align-start-to-midnight] [--align-end-to-midnight] [--html-img] [--max-length-description MAX_LENGTH_DESCRIPTION] [--exclude-keywords] [--exclude-keywords-file EXCLUDE_KEYWORDS_FILE] [--aggressive-filtering]
-[--aggressive-keywords-file AGGRESSIVE_KEYWORDS_FILE] [--print-retrieved] [--print-skipped] [--order-by {date,title_date}] [--ignore-cache] [--no-conditional-cache] [--check-feeds] [--print-rss-processing-status] [--settings-yaml SETTINGS_YAML]
-[--single-feed-check FEED_URL] [--ignore-titles] [--ignore-titles-file IGNORE_TITLES_FILE]
+  python -m cyberfeedbites.src.main [-h] [--start START] [--end END] [--opml-filename OPML_FILENAME] [--output-format [OUTPUT_FORMAT]] [--output-html-folder OUTPUT_HTML_FOLDER] [--output-csv-folder OUTPUT_CSV_FOLDER] [--output-json-folder OUTPUT_JSON_FOLDER] [--align-start-to-midnight] [--align-end-to-midnight] [--html-img] [--max-length-description MAX_LENGTH_DESCRIPTION] [--print-retrieved] [--print-skipped] [--order-by {date,title_date}] [--ignore-cache] [--no-conditional-cache] [--check-feeds] [--print-rss-processing-status] [--settings-yaml SETTINGS_YAML] [--single-feed-check FEED_URL] [--feed-rules-file FEED_RULES_FILE] [--dry-run]
   ```
 
 - `--start`: Number of days ago to start fetching news (default: 1).
@@ -77,22 +77,18 @@ Run CyberFeedBites with optional parameters:
 - `--align-start-to-midnight`: Align start date to midnight.
 - `--align-end-to-midnight`: Align end date to 23:59:59.
 - `--max-length-description`: Maximum length for RSS feed descriptions (default: 200).
-- `--exclude-keywords`: Enable exclusion of entries containing default keywords such as "sponsored", "advertisement", "clickbait", etc. Combine with `--exclude-keywords-file` to override with a custom list.
-- `--exclude-keywords-file`: Path to a file containing keywords to exclude, one per line. Overrides default keywords.
-- `--ignore-titles`: Enable exclusion of articles whose title exactly matches a list of known titles.
-- `--ignore-titles-file`: Path to a file containing titles to ignore, one per line. Titles are matched after normalisation and may also match truncated titles ending with `...`.
 - `--print-retrieved`: Print retrieved articles summary at the end.
 - `--print-skipped`: Print skipped articles summary at the end.
 - `--order-by`: Order HTML output by `date` (default) or `title_date`.
 - `--html-img`: Include images in the HTML output (default is False).
-- `--aggressive-filtering`: Remove articles that do NOT contain any cybersecurity keywords (default keyword: "security"). Can be customised using `--aggressive-keywords-file`.
-- `--aggressive-keywords-file`: Path to a file containing security keywords to keep, one per line. Overrides default cybersecurity keywords.
 - `--ignore-cache`: Disable cache completely (always fetch online). Default is False.
 - `--no-conditional-cache`: Always use cached copy without conditional headers (If-Modified-Since / ETag). Default is False.
 - `--check-feeds`: Perform a quick RSS health check (total items and latest entry date) without full processing.
 - `--print-rss-processing-status`: Print status of RSS processing for each entry. Default is False.
 - `--settings-yaml`: Enable loading parameters from a YAML configuration file. 
 - `--single-feed-check FEED_URL`: Perform a quick health check for a single RSS feed URL.
+- `--feed-rules-file`: Path to the YAML file containing global and feed-specific filtering rules. Default: `data/config/feed_rules.yaml`.
+- `--dry-run`: Preview which articles would be skipped by feed rules without actually applying the filters.
 
 Examples:
 - Fetch news from the last 1 day (default):
@@ -111,11 +107,6 @@ Examples:
   python -m cyberfeedbites.src.main --output-format csv
   ```
 
-- Exclude entries containing keywords (using default or file):
-  ```bash
-  python -m cyberfeedbites.src.main --exclude-keywords --exclude-keywords-file exclude.txt
-  ```
-
 - CyberFeedBites can quickly check whether RSS feeds in an OPML file are healthy without downloading all articles:
 
   ```bash
@@ -126,6 +117,50 @@ Examples:
     - Total items available.
     - Date and time of the most recent entry.
     - `[STALE!]` alert if the latest entry is older than the configured threshold (`STALE_DAYS_THRESHOLD`, default 30 days).
+
+## Feed Filtering Rules
+
+Article filtering is configured through a dedicated YAML file, `data/config/feed_rules.yaml`.
+
+Rules can be defined globally, applying to all feeds, or individually for specific feeds.
+
+Example:
+
+```yaml
+global:
+  ignore:
+    - name: sponsored_content
+      field: title
+      operator: contains
+      value: sponsored
+
+feeds:
+  Example Feed:
+    ignore:
+      - name: specific_keyword
+        field: title
+        operator: contains
+        value: giveaway
+```
+Replace Example Feed with the exact feed name as it appears in the OPML file.
+
+Supported fields:
+- title
+- link
+- description
+- author
+- tags
+Supported operators:
+- contains: Matches if the field contains the specified substring.
+- starts_with: Matches if the field starts with the specified value.
+- has_term: Matches if all specified terms are present as complete words.
+Matching is case-insensitive.
+
+Global rules apply to every feed. Feed-specific rules are added to global rules.
+
+If no filtering rules are configured, all articles are retained.
+
+Use --dry-run to preview which articles match the ignore rules. Matching articles are reported but are not skipped.
 
 ## Output
 
@@ -185,7 +220,6 @@ CyberFeedBites expects **each OPML file to include only one top-level `<outline>
 - Cached feed data is stored in `data/cache`.  
 - `--ignore-cache`: always fetch feeds from the web, ignoring cache.  
 - `--no-conditional-cache`: use cached feed without sending HTTP conditional headers (If-Modified-Since / ETag).
-
 
 ## License
 

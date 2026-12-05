@@ -17,44 +17,38 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 import html
-from bs4 import BeautifulSoup
-from urllib.parse import urlparse
-from datetime import datetime, timezone
+import os
 import re
 import unicodedata
+from datetime import datetime, timezone
+from typing import Any, Dict, Optional
+
 import tldextract
-import os
-from typing import Any, Dict, Optional, Set
 import yaml
-from .config import UserOption
+from bs4 import BeautifulSoup
 
 from .config import (
-    FEED_SEPARATOR, SUMMARY_KEY, TITLE_KEY, LINK_KEY, FEED_URL_KEY, CHANNEL_IMAGE_KEY,
-    DESCRIPTION_KEY, PUBLISHED_DATE_KEY, SKIPPED_REASON, MAX_FEEDTITLE_LEN_PRINT,
-    CONTENT_KEY, MAX_LENGTH_TITLE, MAX_LENGTH_LINK, MAX_LENGTH_FEED_URL, 
-    MAX_LENGTH_SKIPPED_REASON, PUBLISHED_PARSED_KEY, UPDATED_PARSED_KEY, MAX_LENGTH_CHANNEL_IMAGE
+    CHANNEL_IMAGE_KEY,
+    CONTENT_KEY,
+    DESCRIPTION_KEY,
+    FEED_SEPARATOR,
+    FEED_URL_KEY,
+    LINK_KEY,
+    MAX_FEEDTITLE_LEN_PRINT,
+    MAX_LENGTH_CHANNEL_IMAGE,
+    MAX_LENGTH_FEED_URL,
+    MAX_LENGTH_LINK,
+    MAX_LENGTH_SKIPPED_REASON,
+    MAX_LENGTH_TITLE,
+    PUBLISHED_DATE_KEY,
+    PUBLISHED_PARSED_KEY,
+    SKIPPED_REASON,
+    SUMMARY_KEY,
+    TITLE_KEY,
+    UPDATED_PARSED_KEY,
 )
 
 _WHITESPACE_RE = re.compile(r"\s+", re.UNICODE)
-
-def load_ignore_titles(user_options: dict[str, UserOption]) -> Set[str]:
-    opt_ignore_titles = user_options["IGNORE_TITLES"]
-    opt_file = user_options["IGNORE_TITLES_FILE"]
-
-    ignore_set = set()
-
-    if opt_ignore_titles.value:
-        file_path = opt_file.value
-        if file_path and os.path.exists(file_path):
-            with open(file_path, "r", encoding="utf-8") as f:
-                for line in f:
-                    line_clean = normalise_text(line.strip()).lower()
-                    if line_clean:
-                        ignore_set.add(line_clean)
-        else:
-            print(f"[WARN] IGNORE_TITLES is True but file not found: {file_path}")
-    
-    return ignore_set
 
 def normalise_text(text: str) -> str:
     if not text:
@@ -183,13 +177,6 @@ def sanitize_for_html(text):
     text = text.replace('\n', '<br>').replace('\r', '')
     return text
 
-def sanitize_for_csv(text):
-    """Escapes text for CSV output by enclosing in quotes if needed."""
-    text = "" if text is None else str(text)
-    if any(char in text for char in [',', '"', '\n']):
-        text = '"' + text.replace('"', '""') + '"'
-    return text
-
 def get_website_name(url):
     try:
         ext = tldextract.extract(url)
@@ -273,3 +260,113 @@ def load_yaml_config(
 
     except yaml.YAMLError as ye:
         raise ValueError(f"Failed to parse YAML file {abspath}: {ye}") from ye
+
+def load_feed_rules(file_path):
+    """Load and validate feed filtering rules from a YAML file."""
+
+    allowed_fields = {"title", "link", "description", "author", "tags"}
+    allowed_operators = {"contains", "starts_with", "has_term"}
+    allowed_root_keys = {"global", "feeds"}
+    required_rule_keys = {"name", "field", "operator", "value"}
+
+    try:
+        with open(file_path, "r", encoding="utf-8") as file:
+            rules = yaml.safe_load(file)
+
+    except FileNotFoundError:
+        raise ValueError(f"Feed rules file not found: '{file_path}'")
+
+    except yaml.YAMLError as e:
+        raise ValueError(f"Invalid YAML in feed rules file: {e}")
+
+    if rules is None:
+        rules = {}
+
+    if not isinstance(rules, dict):
+        raise ValueError("Feed rules YAML must contain a dictionary.")
+
+    unknown_keys = set(rules) - allowed_root_keys
+    if unknown_keys:
+        raise ValueError(f"Unknown feed rules sections: {sorted(unknown_keys)}")
+
+    global_rules = rules.get("global", {})
+    feeds_rules = rules.get("feeds", {})
+
+    if not isinstance(global_rules, dict):
+        raise ValueError("'global' must be a dictionary.")
+
+    if not isinstance(feeds_rules, dict):
+        raise ValueError("'feeds' must be a dictionary.")
+
+    if set(global_rules) - {"ignore"}:
+        raise ValueError("The 'global' section only supports the 'ignore' key.")
+
+    def validate_ignore_rules(ignore_rules, section_name):
+        if not isinstance(ignore_rules, list):
+            raise ValueError(f"'{section_name}.ignore' must be a list.")
+
+        for index, rule in enumerate(ignore_rules):
+            location = f"{section_name}.ignore[{index}]"
+
+            if not isinstance(rule, dict):
+                raise ValueError(f"{location} must be a dictionary.")
+
+            missing_keys = required_rule_keys - set(rule)
+            unknown_rule_keys = set(rule) - required_rule_keys
+
+            if missing_keys:
+                raise ValueError(
+                    f"{location} is missing required keys: {sorted(missing_keys)}"
+                )
+
+            if unknown_rule_keys:
+                raise ValueError(
+                    f"{location} contains unknown keys: {sorted(unknown_rule_keys)}"
+                )
+
+            if not isinstance(rule["name"], str) or not rule["name"].strip():
+                raise ValueError(f"{location}.name must be a non-empty string.")
+
+            if rule["field"] not in allowed_fields:
+                raise ValueError(
+                    f"{location}: unsupported field '{rule['field']}'. "
+                    f"Allowed fields: {sorted(allowed_fields)}"
+                )
+
+            if rule["operator"] not in allowed_operators:
+                raise ValueError(
+                    f"{location}: unsupported operator '{rule['operator']}'. "
+                    f"Allowed operators: {sorted(allowed_operators)}"
+                )
+
+            if not isinstance(rule["value"], str) or not rule["value"]:
+                raise ValueError(f"{location}.value must be a non-empty string.")
+
+    validate_ignore_rules(
+        global_rules.get("ignore", []),
+        "global"
+    )
+
+    for feed_name, feed_rules in feeds_rules.items():
+        if not isinstance(feed_name, str) or not feed_name.strip():
+            raise ValueError("Feed names must be non-empty strings.")
+
+        if not isinstance(feed_rules, dict):
+            raise ValueError(f"Rules for feed '{feed_name}' must be a dictionary.")
+
+        if set(feed_rules) - {"ignore"}:
+            raise ValueError(
+                f"Feed '{feed_name}' only supports the 'ignore' key."
+            )
+
+        validate_ignore_rules(
+            feed_rules.get("ignore", []),
+            f"feeds.{feed_name}"
+        )
+
+    return {
+        "global": {
+            "ignore": global_rules.get("ignore", [])
+        },
+        "feeds": feeds_rules
+    }
