@@ -1,7 +1,6 @@
 # CyberFeedBites: Lightweight Cybersecurity RSS Reader
 
 CyberFeedBites is a lightweight Python tool that provides an overview of the latest cybersecurity news by aggregating multiple RSS feeds. It includes a curated, customisable OPML file containing cybersecurity news sources.
-![CyberFeedBites Demo](data/assets/demo-cyberfeedbites.png)
 
 ## Why CyberFeedBites?
 
@@ -67,6 +66,7 @@ Run CyberFeedBites with optional parameters:
 
 - `--start`: Start day offset (days ago) to look back from today. Default is 1.
 - `--end`: End day offset (days ago) to end looking back. Default is 0 (today).
+- `--max-articles`: Maximum number of most recent articles to retrieve per feed. Default is no limit.
 - `--opml-filename`: Path to the OPML file. Default is `data/rss_sources/cybersecnews-sources.opml`.
 - `--output-format`: Comma-separated list of output formats to generate (`html`, `csv`, `json`). Use `None` or omit the value for no output. Default is None.
 - `--output-html-folder`: Output folder for HTML reports. Default is `data/html_reports`.
@@ -206,7 +206,6 @@ CyberFeedBites expects **each OPML file to include only one top-level `<outline>
 
 ## Customisation
 
-- The `MAX_DAYS_BACK` parameter in `config.py` limits the maximum number of days allowed as input to prevent fetching an excessive number of RSS entries. You can increase this limit by editing the variable in `config.py`.
 - You can also add or remove RSS feed sources by editing the `cybersecnews-sources.opml` file. Alternatively, you can use a different OPML file as parameter, allowing multiple feed sets to be maintained separately.
 - CyberFeedBites generates HTML output based on a template located in the `data/templates` folder. The template also includes `sorttable.js` to enable sortable tables. You can modify `template.html` and the accompanying `style.css` for customisation. If you choose a different directory to store the HTML reports, ensure the style CSS and `sorttable.js` references are updated accordingly.
 - The HTML output can include channel images if `--html-img` is enabled. By default, images are not included.

@@ -45,12 +45,6 @@ FEED_RULES_FILE = os.path.abspath(FEED_RULES_FILE)
 # Default start and end offsets (in days) relative to today
 DEFAULT_START = 1
 DEFAULT_END = 0  # 0 means today
-# Limits how many days back to search
-MAX_DAYS_BACK = 7
-# Limits how many days back to start the search
-MAX_START_DAYS = 31
-# Limits how many days back to end the search
-MAX_END_DAYS = 31
 # Maximum length for RSS feed description
 MAX_LENGTH_DESCRIPTION = 200
 MAX_ALLOWED_LENGTH_DESCRIPTION = 1000
@@ -87,6 +81,7 @@ ALIGN_END_TO_MIDNIGHT = False
 HTML_IMG = False
 IGNORE_CACHE = False
 NO_CONDITIONAL_CACHE = True
+MAX_ARTICLES = None
 
 # Keys used in RSS feed entries
 SUMMARY_KEY = "summary"
@@ -175,5 +170,6 @@ def build_user_options():
         "SINGLE_FEED_CHECK": UserOption("SINGLE_FEED_CHECK", SINGLE_FEED_CHECK, "single_feed_check", "single-feed-check", cli_only=True),
         "SETTINGS_YAML": UserOption("SETTINGS_YAML", SETTINGS_YAML, "settings_yaml", "settings-yaml", cli_only=True),
         "MAX_CONCURRENT_TASKS": UserOption("MAX_CONCURRENT_TASKS", MAX_CONCURRENT_TASKS, "max_concurrent_tasks", None, yaml_only=True),
-        "FEED_RULES_FILE": UserOption("FEED_RULES_FILE", FEED_RULES_FILE, "feed_rules_file", "feed-rules-file")
+        "FEED_RULES_FILE": UserOption("FEED_RULES_FILE", FEED_RULES_FILE, "feed_rules_file", "feed-rules-file"),
+        "MAX_ARTICLES": UserOption("MAX_ARTICLES", MAX_ARTICLES, "max_articles", "max-articles"),
     }

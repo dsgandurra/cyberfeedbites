@@ -76,6 +76,7 @@ from .utils import (
 class FeedOptions:
     start_date: datetime
     end_date: datetime
+    max_articles: int | None
     max_length_description: int
     ignore_cache: bool
     no_conditional_cache: bool
@@ -284,6 +285,7 @@ def process_feed_entries(
     feed_url,
     start_date,
     end_date,
+    max_articles,
     max_length_description,
     feed_rules
 ):
@@ -351,6 +353,13 @@ def process_feed_entries(
         }
 
         recent_articles.append(article_data)
+
+    if max_articles is not None:
+        recent_articles.sort(
+            key=lambda article: article[PUBLISHED_DATE_KEY],
+            reverse=True
+        )
+        recent_articles = recent_articles[:max_articles]
 
     if feed_rule_skip_counts:
         print(f"\nFeed rule matches for {feedtitle}:")
@@ -479,6 +488,7 @@ async def retrieve_and_process_feed(session, feedtitle, feed_url, options: FeedO
             feed_url,
             options.start_date,
             options.end_date,
+            options.max_articles,
             options.max_length_description,
             options.feed_rules
         )

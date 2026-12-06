@@ -34,9 +34,6 @@ from .config import (
     HTML_REPORT_FOLDER,
     JSON_REPORT_FOLDER,
     MAX_ALLOWED_LENGTH_DESCRIPTION,
-    MAX_DAYS_BACK,
-    MAX_END_DAYS,
-    MAX_START_DAYS,
     TEXT_DATE_FORMAT_FILE,
     TEXT_DATE_FORMAT_JSON,
     TEXT_DATE_FORMAT_PRINT,
@@ -60,19 +57,6 @@ from .utils import (
     load_yaml_config,
     print_feed_details,
 )
-
-
-def validate_start(value):
-    value = int(value)
-    if value > MAX_START_DAYS:
-        raise argparse.ArgumentTypeError(f"Start day offset must be less than or equal to {MAX_START_DAYS}.")
-    return value
-
-def validate_end(value):
-    value = int(value)
-    if value > MAX_END_DAYS:
-        raise argparse.ArgumentTypeError(f"End day offset must be less than or equal to {MAX_END_DAYS}.")
-    return value
 
 def validate_max_length_description(value):
     value = int(value)
@@ -105,16 +89,23 @@ def parse_arguments(user_options, argv=None):
 
     parser.add_argument(
         f"--{user_options['DEFAULT_START'].cli_name}",
-        type=validate_start,
+        type=int,
         default=user_options['DEFAULT_START'].value,
         help=f"Start day offset (days ago) to look back from today. Default is {user_options['DEFAULT_START'].value}."
     )
 
     parser.add_argument(
         f"--{user_options['DEFAULT_END'].cli_name}",
-        type=validate_end,
+        type=int,
         default=user_options['DEFAULT_END'].value,
         help=f"End day offset (days ago) to end looking back. Default is {user_options['DEFAULT_END'].value} (today)."
+    )
+
+    parser.add_argument(
+        f"--{user_options['MAX_ARTICLES'].cli_name}",
+        type=int,
+        default=user_options['MAX_ARTICLES'].value,
+        help=f"Maximum number of most recent articles to retrieve per feed. Default is {user_options['MAX_ARTICLES'].value}.",
     )
 
     parser.add_argument(
@@ -253,10 +244,10 @@ def parse_arguments(user_options, argv=None):
     )
 
     parser.add_argument(
-    f"--{user_options['FEED_RULES_FILE'].cli_name}",
-    type=str,
-    default=user_options['FEED_RULES_FILE'].value,
-    help=f"Path to feed filtering rules YAML file. Default is '{user_options['FEED_RULES_FILE'].value}'."
+        f"--{user_options['FEED_RULES_FILE'].cli_name}",
+        type=str,
+        default=user_options['FEED_RULES_FILE'].value,
+        help=f"Path to feed filtering rules YAML file. Default is '{user_options['FEED_RULES_FILE'].value}'."
     )
 
     args = parser.parse_args(argv)
@@ -264,8 +255,8 @@ def parse_arguments(user_options, argv=None):
     if args.start < args.end:
         raise argparse.ArgumentTypeError("Start day offset must be greater than or equal to end day offset.")
 
-    if (args.start - args.end) > MAX_DAYS_BACK:
-        raise argparse.ArgumentTypeError(f"Difference between start and end cannot exceed {MAX_DAYS_BACK} days.")
+    if args.max_articles is not None and args.max_articles < 1:
+        parser.error("--max-articles must be greater than 0.")
 
     return args
 
@@ -403,6 +394,7 @@ def run_main_logic(user_options, return_raw_json=False):
         feed_rules = load_feed_rules(feed_rules_file)
 
         max_length_description = user_options["MAX_LENGTH_DESCRIPTION"].value
+        max_articles = user_options["MAX_ARTICLES"].value
         output_format_option = user_options["OUTPUT_FORMAT"].value
         if output_format_option is None:
             output_formats = set()
@@ -441,6 +433,7 @@ def run_main_logic(user_options, return_raw_json=False):
         feed_options = FeedOptions(
             start_date=start_date,
             end_date=end_date,
+            max_articles=max_articles,
             max_length_description=max_length_description,
             ignore_cache=ignore_cache,
             no_conditional_cache=no_conditional_cache,
