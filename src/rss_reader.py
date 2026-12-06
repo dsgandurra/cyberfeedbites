@@ -50,6 +50,7 @@ from .config import (
     LINK_KEY,
     LOGO_KEY,
     MAX_CONCURRENT_TASKS,
+    MAX_LENGTH_DESCRIPTION,
     OUTLINE_KEY,
     PUBLISHED_DATE_KEY,
     SKIPPED_REASON,
@@ -80,7 +81,6 @@ class FeedOptions:
     no_conditional_cache: bool
     print_rss_processing_status: bool
     feed_rules: dict
-    dry_run: bool
 
 def process_rss_feed(opml_filename: str, options: FeedOptions):
     """Handles the RSS feed processing asynchronously via run_feeds."""
@@ -285,8 +285,7 @@ def process_feed_entries(
     start_date,
     end_date,
     max_length_description,
-    feed_rules,
-    dry_run
+    feed_rules
 ):
     applicable_feed_rules = get_applicable_feed_rules(
         feedtitle,
@@ -312,7 +311,6 @@ def process_feed_entries(
     skipped_articles = []
 
     feed_rule_skip_counts = Counter()
-    dry_run_matches = []
 
     for entry in feed.entries:
         published_date = get_published_date(entry, fallback_to_now=False)
@@ -328,24 +326,17 @@ def process_feed_entries(
             rule_name = matching_rule["name"]
             feed_rule_skip_counts[rule_name] += 1
 
-            if dry_run:
-                dry_run_matches.append({
-                    TITLE_KEY: normalise_text(entry.get(TITLE_KEY, '')),
-                    LINK_KEY: entry.get(LINK_KEY, ''),
-                    "matched_rule": rule_name
-                })
-            else:
-                article_data = {
-                    FEED_URL_KEY: feed_url,
-                    TITLE_KEY: normalise_text(entry.get(TITLE_KEY, '')),
-                    LINK_KEY: entry.get(LINK_KEY, ''),
-                    DESCRIPTION_KEY: get_description(entry),
-                    PUBLISHED_DATE_KEY: published_date,
-                    CHANNEL_IMAGE_KEY: channel_image,
-                    SKIPPED_REASON: f"Feed rule: {rule_name}"
-                }
-                skipped_articles.append(article_data)
-                continue
+            article_data = {
+                FEED_URL_KEY: feed_url,
+                TITLE_KEY: normalise_text(entry.get(TITLE_KEY, '')),
+                LINK_KEY: entry.get(LINK_KEY, ''),
+                DESCRIPTION_KEY: get_description(entry),
+                PUBLISHED_DATE_KEY: published_date,
+                CHANNEL_IMAGE_KEY: channel_image,
+                SKIPPED_REASON: f"Feed rule: {rule_name}"
+            }
+            skipped_articles.append(article_data)
+            continue
 
         title = normalise_text(entry.get(TITLE_KEY, ''))
         description = get_description(entry)
@@ -367,15 +358,6 @@ def process_feed_entries(
         for rule_name, count in sorted(feed_rule_skip_counts.items()):
             print(f"  {rule_name}: {count}")
 
-    if dry_run_matches:
-        print(f"\n[DRY RUN] Articles that would be skipped for {feedtitle}:")
-
-        for article in dry_run_matches:
-            print(
-                f"  [{article['matched_rule']}] "
-                f"{article[TITLE_KEY]} | {article[LINK_KEY]}"
-            )
-
     recent_articles_cleaned = clean_articles(recent_articles, max_length_description)
     skipped_articles_cleaned = clean_articles(skipped_articles, max_length_description)
 
@@ -390,6 +372,7 @@ def handle_asyncio_exception(loop, context):
 CACHE_DIR = Path(CACHE_FOLDER)
 CACHE_DIR.mkdir(exist_ok=True)
 
+
 async def fetch_feed_with_cache(
     session,
     feed_url,
@@ -399,7 +382,7 @@ async def fetch_feed_with_cache(
 ):
     """
     Fetches RSS feed content with optional caching and conditional HTTP requests.
-    
+
     Flags:
     - ignore_cache: skip using cache, always fetch remotely.
     - no_conditional: disable If-Modified-Since / ETag headers even if metadata exists.
@@ -424,7 +407,7 @@ async def fetch_feed_with_cache(
         age = (datetime.now() - datetime.fromtimestamp(cache_file.stat().st_mtime)).seconds
         if age < max_age_seconds:
             with open(cache_file, "rb") as f:
-                return f.read(), True
+                return f.read(), True, None
 
     # Add conditional headers only if allowed
     if not no_conditional:
@@ -436,9 +419,8 @@ async def fetch_feed_with_cache(
     try:
         async with session.get(feed_url, headers=headers) as response:
             if response.status == 304 and cache_file.exists():
-                # Feed unchanged, use cache
                 with open(cache_file, "rb") as f:
-                    return f.read(), True
+                    return f.read(), True, response.status
 
             response.raise_for_status()
             content = await response.read()
@@ -457,7 +439,7 @@ async def fetch_feed_with_cache(
                     with open(meta_file, "w", encoding="utf-8") as f:
                         json.dump(meta, f)
 
-            return content, False
+            return content, False, response.status
 
     except Exception as e:
         # Fallback: return cache if exists
@@ -466,7 +448,7 @@ async def fetch_feed_with_cache(
             detail = e.args[0] if e.args else ""
             print(f"Fetch failed for {feed_url} ({err_type}: {detail}); using cached copy.")
             with open(cache_file, "rb") as f:
-                return f.read(), True
+                return f.read(), True, None
         raise e
 
 async def retrieve_and_process_feed(session, feedtitle, feed_url, options: FeedOptions):
@@ -475,7 +457,7 @@ async def retrieve_and_process_feed(session, feedtitle, feed_url, options: FeedO
     """
     try:
         # Step 1: Retrieval
-        raw_content, is_cached = await fetch_feed_with_cache(
+        raw_content, is_cached, _ = await fetch_feed_with_cache(
             session,
             feed_url,
             options.ignore_cache,
@@ -498,8 +480,7 @@ async def retrieve_and_process_feed(session, feedtitle, feed_url, options: FeedO
             options.start_date,
             options.end_date,
             options.max_length_description,
-            options.feed_rules,
-            options.dry_run
+            options.feed_rules
         )
 
         # Annotate with feed metadata
@@ -568,7 +549,7 @@ def check_rss_health(opml_filename: str):
         ) as session:
             for title, url in feeds:
                 try:
-                    content, _ = await fetch_feed_with_cache(session, url, ignore_cache=True, no_conditional=True)
+                    content, _, _ = await fetch_feed_with_cache(session, url, ignore_cache=True, no_conditional=True)
                     cleaned = clean_feed_content(content)
                     feed = feedparser.parse(cleaned)
 
@@ -606,7 +587,7 @@ def check_single_feed(feed_url: str, feed_title: str = None, ignore_cache: bool 
             timeout=aiohttp.ClientTimeout(total=HTTP_REQUEST_TIMEOUT),
             connector=aiohttp.TCPConnector()
         ) as session:
-            raw_content, _ = await fetch_feed_with_cache(
+            raw_content, _, http_status = await fetch_feed_with_cache(
                 session,
                 feed_url,
                 ignore_cache=ignore_cache,
@@ -621,8 +602,16 @@ def check_single_feed(feed_url: str, feed_title: str = None, ignore_cache: bool 
             return
 
         feed_title_resolved = feed_title or feed.feed.get('title', feed_url)
-        print(f"Checking feed: {format_title_for_print(feed_title_resolved)}")
         now = datetime.now(timezone.utc)
+
+        print("-" * 75)
+        print(f"VALID FEED: {feed_url}")
+        print(f"TYPE: {feed.version or 'Unknown'}")
+        print(f"HTTP: {http_status if http_status is not None else 'N/A'}")
+        print(f"ENTRIES: {len(feed.entries)}")
+        print(f"XML WARNING: {feed.bozo_exception if feed.bozo else 'None'}")
+        print("-" * 75)
+        print(f"Checking feed: {format_title_for_print(feed_title_resolved)}")
 
         if not feed.entries:
             print("No entries found.")
@@ -631,6 +620,18 @@ def check_single_feed(feed_url: str, feed_title: str = None, ignore_cache: bool 
         for entry in feed.entries:
             published = get_published_date(entry, fallback_to_now=False)
             title = entry.get(TITLE_KEY, 'No Title')
+            author = entry.get('author', 'N/A')
+            link = entry.get(LINK_KEY, 'N/A')
+            description = get_description(entry)
+            if len(description) > MAX_LENGTH_DESCRIPTION:
+                description = description[:MAX_LENGTH_DESCRIPTION].rstrip() + "..."
+
+            tags = [
+                tag.get('term', '')
+                for tag in entry.get('tags', [])
+                if tag.get('term')
+            ]
+            tags_str = ", ".join(tags) if tags else "N/A"
 
             if published:
                 latest_str = published.strftime("%Y-%m-%d %H:%M")
@@ -640,6 +641,10 @@ def check_single_feed(feed_url: str, feed_title: str = None, ignore_cache: bool 
                 latest_str = "N/A"
 
             print(f"{latest_str} | {title}")
+            print(f"   AUTHOR: {author}")
+            print(f"   TAGS: {tags_str}")
+            print(f"   LINK: {link}")
+            print(f"   DESCRIPTION: {description or 'N/A'}")
 
         feed_link = feed.feed.get(LINK_KEY)
         if not feed_link:

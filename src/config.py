@@ -77,17 +77,16 @@ DEFAULT_REQUEST_HEADERS = {
 HTTP_REQUEST_TIMEOUT = 10  # seconds
 
 #default options for args
-PRINT_RETRIEVED = False
+PRINT_RETRIEVED = True
 PRINT_SKIPPED = False
 CHECK_FEEDS = False
 ORDER_BY = "date"
-OUTPUT_FORMAT = "html"
+OUTPUT_FORMAT = None
 ALIGN_START_TO_MIDNIGHT = False
 ALIGN_END_TO_MIDNIGHT = False
 HTML_IMG = False
 IGNORE_CACHE = False
 NO_CONDITIONAL_CACHE = True
-DRY_RUN = False
 
 # Keys used in RSS feed entries
 SUMMARY_KEY = "summary"
@@ -176,6 +175,5 @@ def build_user_options():
         "SINGLE_FEED_CHECK": UserOption("SINGLE_FEED_CHECK", SINGLE_FEED_CHECK, "single_feed_check", "single-feed-check", cli_only=True),
         "SETTINGS_YAML": UserOption("SETTINGS_YAML", SETTINGS_YAML, "settings_yaml", "settings-yaml", cli_only=True),
         "MAX_CONCURRENT_TASKS": UserOption("MAX_CONCURRENT_TASKS", MAX_CONCURRENT_TASKS, "max_concurrent_tasks", None, yaml_only=True),
-        "FEED_RULES_FILE": UserOption("FEED_RULES_FILE", FEED_RULES_FILE, "feed_rules_file", "feed-rules-file"),
-        "DRY_RUN": UserOption("DRY_RUN", DRY_RUN, "dry_run", "dry-run"),
+        "FEED_RULES_FILE": UserOption("FEED_RULES_FILE", FEED_RULES_FILE, "feed_rules_file", "feed-rules-file")
     }

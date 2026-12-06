@@ -259,13 +259,6 @@ def parse_arguments(user_options, argv=None):
     help=f"Path to feed filtering rules YAML file. Default is '{user_options['FEED_RULES_FILE'].value}'."
     )
 
-    parser.add_argument(
-        f"--{user_options['DRY_RUN'].cli_name}",
-        action="store_true",
-        default=user_options['DRY_RUN'].value,
-        help="Show which articles would be skipped by feed rules without applying them."
-    )
-
     args = parser.parse_args(argv)
 
     if args.start < args.end:
@@ -452,8 +445,7 @@ def run_main_logic(user_options, return_raw_json=False):
             ignore_cache=ignore_cache,
             no_conditional_cache=no_conditional_cache,
             print_rss_processing_status=print_rss_processing_status,
-            feed_rules=feed_rules,
-            dry_run=user_options["DRY_RUN"].value
+            feed_rules=feed_rules
         )
 
         try:
