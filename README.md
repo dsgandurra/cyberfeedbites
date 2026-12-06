@@ -61,28 +61,28 @@ Dependencies are defined in requirements.txt.
 Run CyberFeedBites with optional parameters:
 
   ```bash
-  python -m cyberfeedbites.src.main [-h] [--start START] [--end END] [--opml-filename OPML_FILENAME] [--output-format [OUTPUT_FORMAT]] [--output-html-folder OUTPUT_HTML_FOLDER] [--output-csv-folder OUTPUT_CSV_FOLDER] [--output-json-folder OUTPUT_JSON_FOLDER] [--align-start-to-midnight] [--align-end-to-midnight] [--html-img] [--max-length-description MAX_LENGTH_DESCRIPTION] [--print-retrieved] [--print-skipped] [--order-by {date,title_date}] [--ignore-cache] [--no-conditional-cache] [--check-feeds] [--print-rss-processing-status] [--settings-yaml SETTINGS_YAML] [--single-feed-check FEED_URL] [--feed-rules-file FEED_RULES_FILE]
+  python -m cyberfeedbites.src.main [-h] [--start START] [--end END] [--max-articles MAX_ARTICLES] [--opml-filename OPML_FILENAME] [--output-format [OUTPUT_FORMAT]] [--output-html-folder OUTPUT_HTML_FOLDER] [--output-csv-folder OUTPUT_CSV_FOLDER] [--output-json-folder OUTPUT_JSON_FOLDER] [--align-start-to-midnight ALIGN_START_TO_MIDNIGHT] [--align-end-to-midnight ALIGN_END_TO_MIDNIGHT] [--html-img HTML_IMG] [--max-length-description MAX_LENGTH_DESCRIPTION] [--print-retrieved PRINT_RETRIEVED] [--print-skipped PRINT_SKIPPED] [--order-by {date,title_date}] [--ignore-cache IGNORE_CACHE] [--no-conditional-cache NO_CONDITIONAL_CACHE] [--check-feeds CHECK_FEEDS] [--print-rss-processing-status PRINT_RSS_PROCESSING_STATUS] [--settings-yaml SETTINGS_YAML] [--single-feed-check FEED_URL] [--feed-rules-file FEED_RULES_FILE]
   ```
 
-- `--start`: Start day offset (days ago) to look back from today. Default is 1.
-- `--end`: End day offset (days ago) to end looking back. Default is 0 (today).
-- `--max-articles`: Maximum number of most recent articles to retrieve per feed. Default is no limit.
+- `--start`: Start day offset (days ago) to look back from today. Default is `1`.
+- `--end`: End day offset (days ago) to end looking back. Default is `0` (today).
+- `--max-articles`: Maximum number of most recent articles to retrieve per feed. Default is `None` (no limit).
 - `--opml-filename`: Path to the OPML file. Default is `data/rss_sources/cybersecnews-sources.opml`.
-- `--output-format`: Comma-separated list of output formats to generate (`html`, `csv`, `json`). Use `None` or omit the value for no output. Default is None.
+- `--output-format`: Comma-separated list of output formats to generate (`html`, `csv`, `json`). Use `None` or omit the value for no output. Default is `None`.
 - `--output-html-folder`: Output folder for HTML reports. Default is `data/html_reports`.
 - `--output-csv-folder`: Output folder for CSV reports. Default is `data/csv_reports`.
 - `--output-json-folder`: Output folder for JSON reports. Default is `data/json_reports`.
-- `--align-start-to-midnight`: Align the start date to midnight of the first day instead of counting exact hours back.
-- `--align-end-to-midnight`: Align the end date to 23:59:59 of the end day instead of the current time.
-- `--html-img`: Include images in the HTML output. Default is False.
-- `--max-length-description`: Maximum length for RSS feed descriptions. Default is 200.
-- `--print-retrieved`: Print retrieved articles at the end of processing. Default is True.
-- `--print-skipped`: Print skipped articles at the end of processing. Default is False.
-- `--order-by`: Order for HTML output: `date` (default) or `title_date`. Default is `date`.
-- `--ignore-cache`: Disable cache completely (always fetch online). Default is False.
-- `--no-conditional-cache`: Always use cached copy without conditional headers (If-Modified-Since / ETag). Default is True.
-- `--check-feeds`: Perform a quick RSS health check. Default is False.
-- `--print-rss-processing-status`: Print status of RSS processing for each entry. Default is False.
+- `--align-start-to-midnight`: Align the start date to midnight of the first day instead of counting exact hours back. Accepts `True` or `False`. Default is `False`.
+- `--align-end-to-midnight`: Align the end date to 23:59:59 of the end day instead of the current time. Accepts `True` or `False`. Default is `False`.
+- `--html-img`: Include images in the HTML output. Accepts `True` or `False`. Default is `False`.
+- `--max-length-description`: Maximum length for RSS feed descriptions. Default is `200`.
+- `--print-retrieved`: Print retrieved articles at the end of processing. Accepts `True` or `False`. Default is `True`.
+- `--print-skipped`: Print skipped articles at the end of processing. Accepts `True` or `False`. Default is `False`.
+- `--order-by`: Order for HTML output: `date` or `title_date`. Default is `date`.
+- `--ignore-cache`: Disable cache completely (always fetch online). Accepts `True` or `False`. Default is `False`.
+- `--no-conditional-cache`: Always use cached copy without conditional headers (`If-Modified-Since` / `ETag`). Accepts `True` or `False`. Default is `True`.
+- `--check-feeds`: Perform a quick RSS health check. Accepts `True` or `False`. Default is `False`.
+- `--print-rss-processing-status`: Print status of RSS processing for each entry. Accepts `True` or `False`. Default is `False`.
 - `--settings-yaml`: Path to a YAML configuration file. Default is `data/config/settings.yaml`.
 - `--single-feed-check FEED_URL`: Perform a quick health check for a single RSS feed URL. Provide the feed URL as an argument.
 - `--feed-rules-file`: Path to the YAML file containing global and feed-specific filtering rules. Default is `data/config/feed_rules.yaml`.

@@ -45,6 +45,7 @@ from .config import (
     HTTP_REQUEST_TIMEOUT,
     ICON_KEY,
     ICON_URL_KEY,
+    ID_KEY,
     IMAGE_KEY,
     KEYRING_ADDRESS,
     LINK_KEY,
@@ -59,6 +60,7 @@ from .config import (
     TERM_KEY,
     TEXT_KEY,
     TITLE_KEY,
+    UPDATED_KEY,
     UPDATED_PARSED_KEY,
     URL_KEY,
     XMLURL_KEY,
@@ -333,6 +335,10 @@ def process_feed_entries(
                 TITLE_KEY: normalise_text(entry.get(TITLE_KEY, '')),
                 LINK_KEY: entry.get(LINK_KEY, ''),
                 DESCRIPTION_KEY: get_description(entry),
+                AUTHOR_KEY: entry.get(AUTHOR_KEY, ''),
+                TAGS_KEY: entry.get(TAGS_KEY, []),
+                ID_KEY: entry.get(ID_KEY, ''),
+                UPDATED_KEY: entry.get(UPDATED_KEY, ''),
                 PUBLISHED_DATE_KEY: published_date,
                 CHANNEL_IMAGE_KEY: channel_image,
                 SKIPPED_REASON: f"Feed rule: {rule_name}"
@@ -348,6 +354,10 @@ def process_feed_entries(
             TITLE_KEY: title,
             LINK_KEY: entry.get(LINK_KEY, ''),
             DESCRIPTION_KEY: description,
+            AUTHOR_KEY: entry.get(AUTHOR_KEY, ''),
+            TAGS_KEY: entry.get(TAGS_KEY, []),
+            ID_KEY: entry.get(ID_KEY, ''),
+            UPDATED_KEY: entry.get(UPDATED_KEY, ''),
             PUBLISHED_DATE_KEY: published_date,
             CHANNEL_IMAGE_KEY: channel_image
         }

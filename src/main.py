@@ -58,6 +58,7 @@ from .utils import (
     print_feed_details,
 )
 
+
 def validate_max_length_description(value):
     value = int(value)
     if value <= 0 or value > MAX_ALLOWED_LENGTH_DESCRIPTION:
@@ -148,23 +149,23 @@ def parse_arguments(user_options, argv=None):
 
     parser.add_argument(
         f"--{user_options['ALIGN_START_TO_MIDNIGHT'].cli_name}",
-        action="store_true",
+        type=lambda value: value.lower() in ("true", "1", "yes"),
         default=user_options['ALIGN_START_TO_MIDNIGHT'].value,
-        help="Align the start date to midnight of the first day instead of counting exact hours back."
+        help=f"Align the start date to midnight (True/False). Default is {user_options['ALIGN_START_TO_MIDNIGHT'].value}."
     )
 
     parser.add_argument(
         f"--{user_options['ALIGN_END_TO_MIDNIGHT'].cli_name}",
-        action="store_true",
+        type=lambda value: value.lower() in ("true", "1", "yes"),
         default=user_options['ALIGN_END_TO_MIDNIGHT'].value,
-        help="Align the end date to 23:59:59 of the end day instead of current time."
+        help=f"Align the end date to midnight (True/False). Default is {user_options['ALIGN_END_TO_MIDNIGHT'].value}."
     )
 
     parser.add_argument(
         f"--{user_options['HTML_IMG'].cli_name}",
-        action="store_true",
+        type=lambda value: value.lower() in ("true", "1", "yes"),
         default=user_options['HTML_IMG'].value,
-        help=f"Include images in the HTML output. Default is {user_options['HTML_IMG'].value}."
+        help=f"Include images in the HTML output (True/False). Default is {user_options['HTML_IMG'].value}."
     )
 
     parser.add_argument(
@@ -176,16 +177,16 @@ def parse_arguments(user_options, argv=None):
 
     parser.add_argument(
         f"--{user_options['PRINT_RETRIEVED'].cli_name}",
-        action="store_true",
+        type=lambda value: value.lower() in ("true", "1", "yes"),
         default=user_options['PRINT_RETRIEVED'].value,
-        help=f"Print retrieved articles at the end of processing. Default is {user_options['PRINT_RETRIEVED'].value}."
+        help=f"Print retrieved articles (True/False). Default is {user_options['PRINT_RETRIEVED'].value}."
     )
 
     parser.add_argument(
         f"--{user_options['PRINT_SKIPPED'].cli_name}",
-        action="store_true",
+        type=lambda value: value.lower() in ("true", "1", "yes"),
         default=user_options['PRINT_SKIPPED'].value,
-        help=f"Print skipped articles at the end of processing. Default is {user_options['PRINT_SKIPPED'].value}."
+        help=f"Print skipped articles at the end of processing (True/False). Default is {user_options['PRINT_SKIPPED'].value}."
     )
 
     parser.add_argument(
@@ -198,30 +199,30 @@ def parse_arguments(user_options, argv=None):
 
     parser.add_argument(
         f"--{user_options['IGNORE_CACHE'].cli_name}",
-        action="store_true",
+        type=lambda value: value.lower() in ("true", "1", "yes"),
         default=user_options['IGNORE_CACHE'].value,
-        help=f"Disable cache completely (always fetch online). Default is {user_options['IGNORE_CACHE'].value}."
+        help=f"Disable cache completely (always fetch online) (True/False). Default is {user_options['IGNORE_CACHE'].value}."
     )
 
     parser.add_argument(
         f"--{user_options['NO_CONDITIONAL_CACHE'].cli_name}",
-        action="store_false",
+        type=lambda value: value.lower() in ("true", "1", "yes"),
         default=user_options['NO_CONDITIONAL_CACHE'].value,
-        help=f"Always use cached copy without conditional headers (If-Modified-Since / ETag). Default is {user_options['NO_CONDITIONAL_CACHE'].value}."
+        help=f"Always use cached copy without conditional headers (If-Modified-Since / ETag) (True/False). Default is {user_options['NO_CONDITIONAL_CACHE'].value}."
     )
 
     parser.add_argument(
         f"--{user_options['CHECK_FEEDS'].cli_name}",
-        action="store_true",
+        type=lambda value: value.lower() in ("true", "1", "yes"),
         default=user_options['CHECK_FEEDS'].value,
-        help=f"Perform a quick RSS health check. Default is {user_options['CHECK_FEEDS'].value}."
+        help=f"Perform a quick RSS health check (True/False). Default is {user_options['CHECK_FEEDS'].value}."
     )
 
     parser.add_argument(
         f"--{user_options['PRINT_RSS_PROCESSING_STATUS'].cli_name}",
-        action="store_true",
+        type=lambda value: value.lower() in ("true", "1", "yes"),
         default=user_options['PRINT_RSS_PROCESSING_STATUS'].value,
-        help=f"Print status of RSS processing for each entry. Default is {user_options['PRINT_RSS_PROCESSING_STATUS'].value}."
+        help=f"Print status of RSS processing for each entry (True/False). Default is {user_options['PRINT_RSS_PROCESSING_STATUS'].value}."
     )
 
     parser.add_argument(

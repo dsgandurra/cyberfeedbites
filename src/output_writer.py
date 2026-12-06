@@ -21,16 +21,20 @@ import html
 import json
 
 from .config import (
+    AUTHOR_KEY,
     CHANNEL_IMAGE_KEY,
     DESCRIPTION_KEY,
     FEED_TITLE_KEY,
+    ID_KEY,
     LINK_KEY,
     PUBLISHED_DATE_KEY,
+    TAGS_KEY,
     TEMPLATE_HTML_FILE,
     TEXT_DATE_FORMAT_JSON,
     TEXT_DATE_FORMAT_PRINT_SHORT,
     TIMEZONE_PRINT,
     TITLE_KEY,
+    UPDATED_KEY,
 )
 from .utils import get_website_name, sanitize_for_html
 
@@ -46,7 +50,11 @@ def convert_feed_to_json_obj(posts, current_date, start_date, end_date, opml_tex
                 "published": post[PUBLISHED_DATE_KEY].strftime(TEXT_DATE_FORMAT_JSON),
                 "source": get_website_name(post[LINK_KEY]),
                 "source_name": post.get(FEED_TITLE_KEY, ""),
-                "description": html.unescape(post.get(DESCRIPTION_KEY, "").strip())
+                "description": html.unescape(post.get(DESCRIPTION_KEY, "").strip()),
+                "author": post.get(AUTHOR_KEY, ""),
+                "tags": post.get(TAGS_KEY, []),
+                "id": post.get(ID_KEY, ""),
+                "updated": post.get(UPDATED_KEY, ""),
             }
             for post in sorted(posts, key=lambda p: p[PUBLISHED_DATE_KEY], reverse=True)
         ]

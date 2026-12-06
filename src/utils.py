@@ -28,11 +28,13 @@ import yaml
 from bs4 import BeautifulSoup
 
 from .config import (
+    AUTHOR_KEY,
     CHANNEL_IMAGE_KEY,
     CONTENT_KEY,
     DESCRIPTION_KEY,
     FEED_SEPARATOR,
     FEED_URL_KEY,
+    ID_KEY,
     LINK_KEY,
     MAX_FEEDTITLE_LEN_PRINT,
     MAX_LENGTH_CHANNEL_IMAGE,
@@ -44,7 +46,9 @@ from .config import (
     PUBLISHED_PARSED_KEY,
     SKIPPED_REASON,
     SUMMARY_KEY,
+    TAGS_KEY,
     TITLE_KEY,
+    UPDATED_KEY,
     UPDATED_PARSED_KEY,
 )
 
@@ -154,11 +158,19 @@ def clean_articles(articles: list[dict], max_length_description: int) -> list[di
         published_date = article.get(PUBLISHED_DATE_KEY)
         feed_url = article.get(FEED_URL_KEY, '') or ''
         channel_image = article.get(CHANNEL_IMAGE_KEY, '') or ''
+        author = article.get(AUTHOR_KEY, '') or ''
+        tags = article.get(TAGS_KEY, [])
+        entry_id = article.get(ID_KEY, '') or ''
+        updated = article.get(UPDATED_KEY, '') or ''
 
         cleaned_article = {
             TITLE_KEY: truncate_string(title.strip(), MAX_LENGTH_TITLE),
             LINK_KEY: truncate_string(link.strip(), MAX_LENGTH_LINK),
             DESCRIPTION_KEY: truncate_description(description.strip(), max_length_description),
+            AUTHOR_KEY: author,
+            TAGS_KEY: tags,
+            ID_KEY: entry_id,
+            UPDATED_KEY: updated,
             FEED_URL_KEY: truncate_string(feed_url.strip(), MAX_LENGTH_FEED_URL),
             CHANNEL_IMAGE_KEY: truncate_string(channel_image.strip(), MAX_LENGTH_CHANNEL_IMAGE),
             PUBLISHED_DATE_KEY: published_date  # Keep unmodified
