@@ -136,10 +136,10 @@ def read_opml(file_path):
     
     for outline in root.findall('.//outline[@xmlUrl]'):
         text = outline.attrib.get(TEXT_KEY)
-        url = outline.attrib.get(XMLURL_KEY)
-        url = resolve_vars_opml(url)
+        original_url = outline.attrib.get(XMLURL_KEY)
+        resolved_url = resolve_vars_opml(original_url)
         icon = outline.attrib.get(ICON_URL_KEY)
-        feeds.append((text, url))
+        feeds.append((text, resolved_url, original_url))
         
         if text and icon:
             icon_map[text] = icon
@@ -171,7 +171,7 @@ def validate_feed_rule_names(feeds, feed_rules):
 
     opml_feed_names = [
         text.strip().lower()
-        for text, url in feeds
+        for text, url, original_url in feeds
         if text
     ]
 
@@ -397,7 +397,8 @@ async def fetch_feed_with_cache(
     feed_url,
     ignore_cache,
     no_conditional,
-    max_age_seconds=CACHE_MAX_AGE_SECONDS
+    max_age_seconds=CACHE_MAX_AGE_SECONDS,
+    display_url=None
 ):
     """
     Fetches RSS feed content with optional caching and conditional HTTP requests.
@@ -465,12 +466,12 @@ async def fetch_feed_with_cache(
         if cache_file.exists():
             err_type = type(e).__name__
             detail = e.args[0] if e.args else ""
-            print(f"Fetch failed for {feed_url} ({err_type}: {detail}); using cached copy.")
+            print(f"Fetch failed for {display_url or feed_url} ({err_type}: {detail}); using cached copy.")
             with open(cache_file, "rb") as f:
                 return f.read(), True, None
         raise e
 
-async def retrieve_and_process_feed(session, feedtitle, feed_url, options: FeedOptions):
+async def retrieve_and_process_feed(session, feedtitle, feed_url, original_url, options: FeedOptions):
     """
     Splits retrieval (with caching) from processing, using unified FeedOptions.
     """
@@ -480,7 +481,8 @@ async def retrieve_and_process_feed(session, feedtitle, feed_url, options: FeedO
             session,
             feed_url,
             options.ignore_cache,
-            options.no_conditional_cache
+            options.no_conditional_cache,
+            display_url=original_url
         )
 
         # Step 2: Cleaning + parsing
@@ -495,7 +497,7 @@ async def retrieve_and_process_feed(session, feedtitle, feed_url, options: FeedO
             process_feed_entries,
             feed,
             feedtitle,
-            feed_url,
+            original_url,
             options.start_date,
             options.end_date,
             options.max_articles,
@@ -506,7 +508,7 @@ async def retrieve_and_process_feed(session, feedtitle, feed_url, options: FeedO
         # Annotate with feed metadata
         for entry in recent_articles + skipped_articles:
             entry[FEED_TITLE_KEY] = feedtitle
-            entry[FEED_URL_KEY] = feed_url
+            entry[FEED_URL_KEY] = original_url
 
         cached_str = " [CACHED]" if is_cached else ""
         if options.print_rss_processing_status:
@@ -515,8 +517,9 @@ async def retrieve_and_process_feed(session, feedtitle, feed_url, options: FeedO
         return recent_articles, skipped_articles, None
 
     except Exception as e:
-        print(f"Error retrieving/processing: {feedtitle} ({feed_url}): {e}")
-        return [], [], (feedtitle, feed_url, e)
+        print(f"Error retrieving/processing: {feedtitle} ({original_url}): {e}")
+        return [], [], (feedtitle, original_url, e)
+
 
 async def process_all_feeds(feeds, options: FeedOptions, max_concurrent=MAX_CONCURRENT_TASKS):
     semaphore = asyncio.Semaphore(max_concurrent)
@@ -527,15 +530,23 @@ async def process_all_feeds(feeds, options: FeedOptions, max_concurrent=MAX_CONC
         connector=aiohttp.TCPConnector()
     ) as session:
 
-        async def handle_feed(feedtitle, feed_url):
+        async def handle_feed(feedtitle, feed_url, original_url):
             try:
                 async with semaphore:
-                    return await retrieve_and_process_feed(session, feedtitle, feed_url, options)
+                    return await retrieve_and_process_feed(
+                        session, feedtitle, feed_url, original_url, options
+                    )
             except Exception as e:
-                print(f"Error retrieving/processing: {feedtitle} ({feed_url}): {e}")
-                return [], [], (feedtitle, feed_url, e)
+                print(
+                    f"Error retrieving/processing: "
+                    f"{feedtitle} ({original_url}): {e}"
+                )
+                return [], [], (feedtitle, original_url, e)
 
-        tasks = [handle_feed(title, url) for title, url in feeds]
+        tasks = [
+            handle_feed(title, url, original_url)
+            for title, url, original_url in feeds
+        ]
         results = await asyncio.gather(*tasks)
 
     for recent, skipped, error in results:
@@ -567,9 +578,15 @@ def check_rss_health(opml_filename: str):
             timeout=aiohttp.ClientTimeout(total=HTTP_REQUEST_TIMEOUT),
             connector=aiohttp.TCPConnector()
         ) as session:
-            for title, url in feeds:
+            for title, url, original_url in feeds:
                 try:
-                    content, _, _ = await fetch_feed_with_cache(session, url, ignore_cache=True, no_conditional=True)
+                    content, _, _ = await fetch_feed_with_cache(
+                        session,
+                        url,
+                        ignore_cache=True,
+                        no_conditional=True,
+                        display_url=original_url
+                    )
                     cleaned = clean_feed_content(content)
                     feed = feedparser.parse(cleaned)
 
@@ -593,7 +610,7 @@ def check_rss_health(opml_filename: str):
                     print(f"Processed {format_title_for_print(title):<40} {total_items} item{'s' if total_items != 1 else ''}  |  Last entry: {latest_str}")
 
                 except Exception as e:
-                    print(f"Error checking feed {title} ({url}): {e}")
+                    print(f"Error checking feed {title} ({original_url}): {e}")
 
     asyncio.run(_check())
 
