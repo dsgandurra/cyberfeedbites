@@ -36,8 +36,9 @@ from .config import (
     FEED_URL_KEY,
     ID_KEY,
     LINK_KEY,
-    MAX_FEEDTITLE_LEN_PRINT,
     MAX_LENGTH_CHANNEL_IMAGE,
+    MAX_LENGTH_DESCRIPTION_PRINT,
+    MAX_LENGTH_FEED_TITLE_PRINT,
     MAX_LENGTH_FEED_URL,
     MAX_LENGTH_LINK,
     MAX_LENGTH_SKIPPED_REASON,
@@ -199,25 +200,38 @@ def get_website_name(url):
         return "Unknown"
 
 def print_feed_details(feedtitle, feed_url, recent_articles):
-    print(f"\n{FEED_SEPARATOR}")
+    print(f"{FEED_SEPARATOR}")
     print(f"[{feedtitle}] [{feed_url}]")
+
     if recent_articles:
         print(f"{FEED_SEPARATOR}")
         for article in recent_articles:
+            article = article.copy()
+            article[DESCRIPTION_KEY] = truncate_string(
+                article.get(DESCRIPTION_KEY, ""),
+                MAX_LENGTH_DESCRIPTION_PRINT
+            )
+            article[TITLE_KEY] = truncate_string(
+                article.get(TITLE_KEY, ""),
+                MAX_LENGTH_FEED_TITLE_PRINT,
+            )
             print_article(article)
 
     print(f"{FEED_SEPARATOR}")
 
 def print_article(entry):
+    title = html.unescape(entry.get(TITLE_KEY, ""))
+    description = html.unescape(entry.get(DESCRIPTION_KEY, ""))
+
     if not entry.get(SKIPPED_REASON):
-        print(f"\t[{entry[TITLE_KEY]}] [{entry[DESCRIPTION_KEY]}] [{entry[LINK_KEY]}] [{entry[PUBLISHED_DATE_KEY]}]")
+        print(f"\t[{title}] [{description}] [{entry[PUBLISHED_DATE_KEY]}]")
     else:
-        print(f"\t[{entry[TITLE_KEY]}] [{entry[DESCRIPTION_KEY]}] [{entry[LINK_KEY]}] [{entry[PUBLISHED_DATE_KEY]}] [{entry[SKIPPED_REASON]}]")
+        print(f"\t[{title}] [{description}] [{entry[PUBLISHED_DATE_KEY]}] [{entry[SKIPPED_REASON]}]")
 
 def format_title_for_print(title):
-    if len(title) > MAX_FEEDTITLE_LEN_PRINT:
-        return title[:MAX_FEEDTITLE_LEN_PRINT - 1] + '…'
-    return title.ljust(MAX_FEEDTITLE_LEN_PRINT)
+    if len(title) > MAX_LENGTH_FEED_TITLE_PRINT:
+        return title[:MAX_LENGTH_FEED_TITLE_PRINT - 1] + '…'
+    return title.ljust(MAX_LENGTH_FEED_TITLE_PRINT)
 
 def load_yaml_config(
     path: Optional[str] = None,

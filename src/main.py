@@ -186,7 +186,7 @@ def parse_arguments(user_options, argv=None):
         f"--{user_options['PRINT_SKIPPED'].cli_name}",
         type=lambda value: value.lower() in ("true", "1", "yes"),
         default=user_options['PRINT_SKIPPED'].value,
-        help=f"Print skipped articles at the end of processing (True/False). Default is {user_options['PRINT_SKIPPED'].value}."
+        help=f"Print skipped articles (True/False). Default is {user_options['PRINT_SKIPPED'].value}."
     )
 
     parser.add_argument(
@@ -198,17 +198,17 @@ def parse_arguments(user_options, argv=None):
     )
 
     parser.add_argument(
-        f"--{user_options['IGNORE_CACHE'].cli_name}",
+        f"--{user_options['USE_CACHE'].cli_name}",
         type=lambda value: value.lower() in ("true", "1", "yes"),
-        default=user_options['IGNORE_CACHE'].value,
-        help=f"Disable cache completely (always fetch online) (True/False). Default is {user_options['IGNORE_CACHE'].value}."
+        default=user_options['USE_CACHE'].value,
+        help=f"Enable or disable cache usage (True/False). Default is {user_options['USE_CACHE'].value}."
     )
 
     parser.add_argument(
-        f"--{user_options['NO_CONDITIONAL_CACHE'].cli_name}",
+        f"--{user_options['VALIDATE_CACHE'].cli_name}",
         type=lambda value: value.lower() in ("true", "1", "yes"),
-        default=user_options['NO_CONDITIONAL_CACHE'].value,
-        help=f"Always use cached copy without conditional headers (If-Modified-Since / ETag) (True/False). Default is {user_options['NO_CONDITIONAL_CACHE'].value}."
+        default=user_options['VALIDATE_CACHE'].value,
+        help=f"Check online whether cached feeds have been updated using conditional HTTP requests (True/False). Default is {user_options['VALIDATE_CACHE'].value}."
     )
 
     parser.add_argument(
@@ -291,7 +291,7 @@ def print_summary(
     print(f"Articles received/retrieved/skipped: {total_received}/{len(entries)}/{len(skipped_entries)}")
 
     if print_retrieved_entries and entries:
-        print("\n========== RETRIEVED ARTICLES ==========")
+        print("========== RETRIEVED ARTICLES ==========")
         grouped_entries = defaultdict(list)
         for entry in entries:
             key = (entry[FEED_TITLE_KEY], entry[FEED_URL_KEY])
@@ -302,7 +302,7 @@ def print_summary(
             print_feed_details(feedtitle, feed_url, articles)
 
     if print_skipped_entries and skipped_entries:
-        print("\n========== SKIPPED ARTICLES ==========")
+        print("========== SKIPPED ARTICLES ==========")
         grouped_skipped_entries = defaultdict(list)
         for skipped in skipped_entries:
             key = (skipped[FEED_TITLE_KEY], skipped[FEED_URL_KEY])
@@ -409,8 +409,8 @@ def run_main_logic(user_options, return_raw_json=False):
         print_retrieved_entries = user_options["PRINT_RETRIEVED"].value
         print_skipped_entries = user_options["PRINT_SKIPPED"].value
         order_by = user_options["ORDER_BY"].value
-        ignore_cache = user_options["IGNORE_CACHE"].value
-        no_conditional_cache = user_options["NO_CONDITIONAL_CACHE"].value
+        use_cache = user_options["USE_CACHE"].value
+        validate_cache = user_options["VALIDATE_CACHE"].value
         print_rss_processing_status = user_options["PRINT_RSS_PROCESSING_STATUS"].value
 
         start_time = time.time()
@@ -436,8 +436,8 @@ def run_main_logic(user_options, return_raw_json=False):
             end_date=end_date,
             max_articles=max_articles,
             max_length_description=max_length_description,
-            ignore_cache=ignore_cache,
-            no_conditional_cache=no_conditional_cache,
+            use_cache=use_cache,
+            validate_cache=validate_cache,
             print_rss_processing_status=print_rss_processing_status,
             feed_rules=feed_rules
         )

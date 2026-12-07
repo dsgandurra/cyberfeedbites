@@ -80,8 +80,8 @@ class FeedOptions:
     end_date: datetime
     max_articles: int | None
     max_length_description: int
-    ignore_cache: bool
-    no_conditional_cache: bool
+    use_cache: bool
+    validate_cache: bool
     print_rss_processing_status: bool
     feed_rules: dict
 
@@ -372,7 +372,7 @@ def process_feed_entries(
         recent_articles = recent_articles[:max_articles]
 
     if feed_rule_skip_counts:
-        print(f"\nFeed rule matches for {feedtitle}:")
+        print(f"Feed rule matches for {feedtitle}:")
 
         for rule_name, count in sorted(feed_rule_skip_counts.items()):
             print(f"  {rule_name}: {count}")
@@ -391,12 +391,11 @@ def handle_asyncio_exception(loop, context):
 CACHE_DIR = Path(CACHE_FOLDER)
 CACHE_DIR.mkdir(exist_ok=True)
 
-
 async def fetch_feed_with_cache(
     session,
     feed_url,
-    ignore_cache,
-    no_conditional,
+    use_cache,
+    validate_cache,
     max_age_seconds=CACHE_MAX_AGE_SECONDS,
     display_url=None
 ):
@@ -404,8 +403,8 @@ async def fetch_feed_with_cache(
     Fetches RSS feed content with optional caching and conditional HTTP requests.
 
     Flags:
-    - ignore_cache: skip using cache, always fetch remotely.
-    - no_conditional: disable If-Modified-Since / ETag headers even if metadata exists.
+    - use_cache: enable or disable cache usage.
+    - validate_cache: check cached content using conditional HTTP requests.
     """
     cache_file = CACHE_DIR / (hashlib.md5(feed_url.encode()).hexdigest() + ".xml")
     meta_file = CACHE_DIR / (hashlib.md5(feed_url.encode()).hexdigest() + ".meta")
@@ -414,23 +413,23 @@ async def fetch_feed_with_cache(
     last_modified = None
     etag = None
 
-    # Load metadata if exists
-    if meta_file.exists() and not no_conditional:
+    # Load metadata for conditional requests
+    if use_cache and validate_cache and meta_file.exists():
         import json
         with open(meta_file, "r", encoding="utf-8") as f:
             meta = json.load(f)
             last_modified = meta.get("last_modified")
             etag = meta.get("etag")
 
-    # Only use cache immediately if ignoring conditional requests
-    if not ignore_cache and no_conditional and cache_file.exists():
+    # Use cached copy directly if validation is disabled
+    if use_cache and not validate_cache and cache_file.exists():
         age = (datetime.now() - datetime.fromtimestamp(cache_file.stat().st_mtime)).seconds
         if age < max_age_seconds:
             with open(cache_file, "rb") as f:
                 return f.read(), True, None
 
-    # Add conditional headers only if allowed
-    if not no_conditional:
+    # Add conditional headers if validation is enabled
+    if use_cache and validate_cache:
         if last_modified:
             headers["If-Modified-Since"] = last_modified
         if etag:
@@ -438,7 +437,7 @@ async def fetch_feed_with_cache(
 
     try:
         async with session.get(feed_url, headers=headers) as response:
-            if response.status == 304 and cache_file.exists():
+            if response.status == 304 and use_cache and cache_file.exists():
                 with open(cache_file, "rb") as f:
                     return f.read(), True, response.status
 
@@ -446,11 +445,12 @@ async def fetch_feed_with_cache(
             content = await response.read()
 
             # Save cache
-            if not ignore_cache:
+            if use_cache:
                 with open(cache_file, "wb") as f:
                     f.write(content)
-                # Save metadata
-                if not no_conditional:
+
+                # Save metadata for conditional requests
+                if validate_cache:
                     meta = {
                         "last_modified": response.headers.get("Last-Modified"),
                         "etag": response.headers.get("ETag")
@@ -462,8 +462,8 @@ async def fetch_feed_with_cache(
             return content, False, response.status
 
     except Exception as e:
-        # Fallback: return cache if exists
-        if cache_file.exists():
+        # Fallback to cache only if cache usage is enabled
+        if use_cache and cache_file.exists():
             err_type = type(e).__name__
             detail = e.args[0] if e.args else ""
             print(f"Fetch failed for {display_url or feed_url} ({err_type}: {detail}); using cached copy.")
@@ -480,8 +480,8 @@ async def retrieve_and_process_feed(session, feedtitle, feed_url, original_url, 
         raw_content, is_cached, _ = await fetch_feed_with_cache(
             session,
             feed_url,
-            options.ignore_cache,
-            options.no_conditional_cache,
+            options.use_cache,
+            options.validate_cache,
             display_url=original_url
         )
 
@@ -583,8 +583,8 @@ def check_rss_health(opml_filename: str):
                     content, _, _ = await fetch_feed_with_cache(
                         session,
                         url,
-                        ignore_cache=True,
-                        no_conditional=True,
+                        use_cache=False,
+                        validate_cache=False,
                         display_url=original_url
                     )
                     cleaned = clean_feed_content(content)
@@ -614,7 +614,7 @@ def check_rss_health(opml_filename: str):
 
     asyncio.run(_check())
 
-def check_single_feed(feed_url: str, feed_title: str = None, ignore_cache: bool = True):
+def check_single_feed(feed_url: str, feed_title: str = None, use_cache: bool = False):
     """Fetch a single RSS feed and print titles with dates."""
     
     async def _fetch_and_print():
@@ -627,8 +627,8 @@ def check_single_feed(feed_url: str, feed_title: str = None, ignore_cache: bool 
             raw_content, _, http_status = await fetch_feed_with_cache(
                 session,
                 feed_url,
-                ignore_cache=ignore_cache,
-                no_conditional=True
+                use_cache=use_cache,
+                validate_cache=False
             )
 
         cleaned_content = clean_feed_content(raw_content)
