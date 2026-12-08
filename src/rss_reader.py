@@ -36,6 +36,7 @@ from .config import (
     CHANNEL_IMAGE_KEY,
     DEFAULT_REQUEST_HEADERS,
     DESCRIPTION_KEY,
+    FEED_DOWNLOAD_CHUNK_SIZE,
     FEED_TITLE_KEY,
     FEED_URL_KEY,
     HREF_KEY,
@@ -48,6 +49,7 @@ from .config import (
     LINK_KEY,
     LOGO_KEY,
     MAX_CONCURRENT_TASKS,
+    MAX_FEED_SIZE_BYTES,
     MAX_LENGTH_DESCRIPTION,
     OUTLINE_KEY,
     PUBLISHED_DATE_KEY,
@@ -383,6 +385,22 @@ def handle_asyncio_exception(loop, context):
         return
     loop.default_exception_handler(context)
 
+async def download_feed_content(response):
+    """
+    Downloads feed content while enforcing the maximum allowed size.
+    """
+    content = bytearray()
+
+    async for chunk in response.content.iter_chunked(FEED_DOWNLOAD_CHUNK_SIZE):
+        content.extend(chunk)
+
+        if len(content) > MAX_FEED_SIZE_BYTES:
+            raise ValueError(
+                f"Feed exceeds maximum allowed size of {MAX_FEED_SIZE_BYTES} bytes"
+            )
+
+    return bytes(content)
+
 async def retrieve_and_process_feed(session, feedtitle, feed_url, original_url, options: FeedOptions):
     """
     Retrieves and processes an RSS/Atom feed.
@@ -391,7 +409,7 @@ async def retrieve_and_process_feed(session, feedtitle, feed_url, original_url, 
         # Step 1: Retrieval
         async with session.get(feed_url, headers=DEFAULT_REQUEST_HEADERS.copy()) as response:
             response.raise_for_status()
-            raw_content = await response.read()
+            raw_content = await download_feed_content(response)
 
         # Step 2: Cleaning + parsing
         cleaned_content = clean_feed_content(raw_content)
@@ -515,7 +533,7 @@ def check_rss_health(opml_filename: str):
                 try:
                     async with session.get(url, headers=DEFAULT_REQUEST_HEADERS.copy()) as response:
                         response.raise_for_status()
-                        content = await response.read()
+                        content = await download_feed_content(response)
                     cleaned = clean_feed_content(content)
                     feed = feedparser.parse(cleaned)
 
@@ -556,7 +574,7 @@ def check_single_feed(feed_url: str, feed_title: str = None):
             headers=DEFAULT_REQUEST_HEADERS.copy()
         ) as response:
             response.raise_for_status()
-            raw_content = await response.read()
+            raw_content = await download_feed_content(response)
             http_status = response.status
 
         cleaned_content = clean_feed_content(raw_content)

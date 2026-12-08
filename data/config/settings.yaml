@@ -44,12 +44,6 @@
 # Order entries by: 'date' or 'title'
 #order_by: "date"
 
-# Ignore cached entries
-#ignore_cache: false
-
-# Disable conditional cache
-#no_conditional_cache: true
-
 # Disable print RSS process entries status
 #print_rss_processing_status: False
 
