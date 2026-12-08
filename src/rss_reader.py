@@ -17,14 +17,13 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 import asyncio
-import hashlib
 import os
 import re
 import xml.etree.ElementTree as ET
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from pathlib import Path
+from urllib.parse import urlparse
 
 import aiohttp
 import feedparser
@@ -33,8 +32,6 @@ import keyring
 from .config import (
     AUTHOR_KEY,
     BODY_KEY,
-    CACHE_FOLDER,
-    CACHE_MAX_AGE_SECONDS,
     CATEGORY_KEY,
     CHANNEL_IMAGE_KEY,
     DEFAULT_REQUEST_HEADERS,
@@ -80,8 +77,6 @@ class FeedOptions:
     end_date: datetime
     max_articles: int | None
     max_length_description: int
-    use_cache: bool
-    validate_cache: bool
     print_rss_processing_status: bool
     feed_rules: dict
 
@@ -388,102 +383,15 @@ def handle_asyncio_exception(loop, context):
         return
     loop.default_exception_handler(context)
 
-CACHE_DIR = Path(CACHE_FOLDER)
-CACHE_DIR.mkdir(exist_ok=True)
-
-async def fetch_feed_with_cache(
-    session,
-    feed_url,
-    use_cache,
-    validate_cache,
-    max_age_seconds=CACHE_MAX_AGE_SECONDS,
-    display_url=None
-):
-    """
-    Fetches RSS feed content with optional caching and conditional HTTP requests.
-
-    Flags:
-    - use_cache: enable or disable cache usage.
-    - validate_cache: check cached content using conditional HTTP requests.
-    """
-    cache_file = CACHE_DIR / (hashlib.md5(feed_url.encode()).hexdigest() + ".xml")
-    meta_file = CACHE_DIR / (hashlib.md5(feed_url.encode()).hexdigest() + ".meta")
-
-    headers = DEFAULT_REQUEST_HEADERS.copy()
-    last_modified = None
-    etag = None
-
-    # Load metadata for conditional requests
-    if use_cache and validate_cache and meta_file.exists():
-        import json
-        with open(meta_file, "r", encoding="utf-8") as f:
-            meta = json.load(f)
-            last_modified = meta.get("last_modified")
-            etag = meta.get("etag")
-
-    # Use cached copy directly if validation is disabled
-    if use_cache and not validate_cache and cache_file.exists():
-        age = (datetime.now() - datetime.fromtimestamp(cache_file.stat().st_mtime)).seconds
-        if age < max_age_seconds:
-            with open(cache_file, "rb") as f:
-                return f.read(), True, None
-
-    # Add conditional headers if validation is enabled
-    if use_cache and validate_cache:
-        if last_modified:
-            headers["If-Modified-Since"] = last_modified
-        if etag:
-            headers["If-None-Match"] = etag
-
-    try:
-        async with session.get(feed_url, headers=headers) as response:
-            if response.status == 304 and use_cache and cache_file.exists():
-                with open(cache_file, "rb") as f:
-                    return f.read(), True, response.status
-
-            response.raise_for_status()
-            content = await response.read()
-
-            # Save cache
-            if use_cache:
-                with open(cache_file, "wb") as f:
-                    f.write(content)
-
-                # Save metadata for conditional requests
-                if validate_cache:
-                    meta = {
-                        "last_modified": response.headers.get("Last-Modified"),
-                        "etag": response.headers.get("ETag")
-                    }
-                    import json
-                    with open(meta_file, "w", encoding="utf-8") as f:
-                        json.dump(meta, f)
-
-            return content, False, response.status
-
-    except Exception as e:
-        # Fallback to cache only if cache usage is enabled
-        if use_cache and cache_file.exists():
-            err_type = type(e).__name__
-            detail = e.args[0] if e.args else ""
-            print(f"Fetch failed for {display_url or feed_url} ({err_type}: {detail}); using cached copy.")
-            with open(cache_file, "rb") as f:
-                return f.read(), True, None
-        raise e
-
 async def retrieve_and_process_feed(session, feedtitle, feed_url, original_url, options: FeedOptions):
     """
-    Splits retrieval (with caching) from processing, using unified FeedOptions.
+    Retrieves and processes an RSS/Atom feed.
     """
     try:
         # Step 1: Retrieval
-        raw_content, is_cached, _ = await fetch_feed_with_cache(
-            session,
-            feed_url,
-            options.use_cache,
-            options.validate_cache,
-            display_url=original_url
-        )
+        async with session.get(feed_url, headers=DEFAULT_REQUEST_HEADERS.copy()) as response:
+            response.raise_for_status()
+            raw_content = await response.read()
 
         # Step 2: Cleaning + parsing
         cleaned_content = clean_feed_content(raw_content)
@@ -510,9 +418,8 @@ async def retrieve_and_process_feed(session, feedtitle, feed_url, original_url, 
             entry[FEED_TITLE_KEY] = feedtitle
             entry[FEED_URL_KEY] = original_url
 
-        cached_str = " [CACHED]" if is_cached else ""
         if options.print_rss_processing_status:
-            print(f"Processed {format_title_for_print(feedtitle)} {len(recent_articles)} article{'s' if len(recent_articles) != 1 else ''} \t [{len(skipped_articles)}]{cached_str}")
+            print(f"Processed {format_title_for_print(feedtitle)} {len(recent_articles)} article{'s' if len(recent_articles) != 1 else ''} \t [{len(skipped_articles)}]")
 
         return recent_articles, skipped_articles, None
 
@@ -574,19 +481,41 @@ def check_rss_health(opml_filename: str):
     now = datetime.now(timezone.utc)
 
     async def _check():
+        trace_config = aiohttp.TraceConfig()
+
+        connection_stats = {
+            "requests": 0,
+            "connections_created": 0,
+            "connections_reused": 0,
+        }
+
+        async def on_request_start(session, context, params):
+            connection_stats["requests"] += 1
+
+        async def on_connection_create_start(session, context, params):
+            pass
+
+        async def on_connection_create_end(session, context, params):
+            connection_stats["connections_created"] += 1
+
+        async def on_connection_reuseconn(session, context, params):
+            connection_stats["connections_reused"] += 1
+
+        trace_config.on_request_start.append(on_request_start)
+        trace_config.on_connection_create_start.append(on_connection_create_start)
+        trace_config.on_connection_create_end.append(on_connection_create_end)
+        trace_config.on_connection_reuseconn.append(on_connection_reuseconn)
+
         async with aiohttp.ClientSession(
             timeout=aiohttp.ClientTimeout(total=HTTP_REQUEST_TIMEOUT),
-            connector=aiohttp.TCPConnector()
+            connector=aiohttp.TCPConnector(),
+            trace_configs=[trace_config]
         ) as session:
             for title, url, original_url in feeds:
                 try:
-                    content, _, _ = await fetch_feed_with_cache(
-                        session,
-                        url,
-                        use_cache=False,
-                        validate_cache=False,
-                        display_url=original_url
-                    )
+                    async with session.get(url, headers=DEFAULT_REQUEST_HEADERS.copy()) as response:
+                        response.raise_for_status()
+                        content = await response.read()
                     cleaned = clean_feed_content(content)
                     feed = feedparser.parse(cleaned)
 
@@ -614,22 +543,21 @@ def check_rss_health(opml_filename: str):
 
     asyncio.run(_check())
 
-def check_single_feed(feed_url: str, feed_title: str = None, use_cache: bool = False):
+def check_single_feed(feed_url: str, feed_title: str = None):
     """Fetch a single RSS feed and print titles with dates."""
     
     async def _fetch_and_print():
-        import aiohttp
-
+        
         async with aiohttp.ClientSession(
             timeout=aiohttp.ClientTimeout(total=HTTP_REQUEST_TIMEOUT),
             connector=aiohttp.TCPConnector()
-        ) as session:
-            raw_content, _, http_status = await fetch_feed_with_cache(
-                session,
-                feed_url,
-                use_cache=use_cache,
-                validate_cache=False
-            )
+        ) as session, session.get(
+            feed_url,
+            headers=DEFAULT_REQUEST_HEADERS.copy()
+        ) as response:
+            response.raise_for_status()
+            raw_content = await response.read()
+            http_status = response.status
 
         cleaned_content = clean_feed_content(raw_content)
         feed = await asyncio.to_thread(feedparser.parse, cleaned_content)
@@ -686,7 +614,6 @@ def check_single_feed(feed_url: str, feed_title: str = None, use_cache: bool = F
         feed_link = feed.feed.get(LINK_KEY)
         if not feed_link:
             # fallback: extract domain from feed URL
-            from urllib.parse import urlparse
             parsed = urlparse(feed_url)
             feed_link = f"{parsed.scheme}://{parsed.netloc}" if parsed.netloc else feed_url
 

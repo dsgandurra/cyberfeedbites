@@ -32,7 +32,6 @@ SETTINGS_YAML = os.path.join(CONFIG_FOLDER, "settings.yaml")
 FEED_RULES_FILE = os.path.join(CONFIG_FOLDER, "feed_rules.yaml")
 RSS_SOURCES = os.path.join(DATA_FOLDER, "rss_sources")
 OPML_FILENAME = os.path.join(RSS_SOURCES, "cybersecnews-sources.opml")
-CACHE_FOLDER = os.path.join(DATA_FOLDER, "cache")
 
 TEMPLATE_HTML_FILE = os.path.abspath(TEMPLATE_HTML_FILE)
 HTML_REPORT_FOLDER = os.path.abspath(HTML_REPORT_FOLDER)
@@ -57,7 +56,6 @@ MAX_LENGTH_SKIPPED_REASON = 500
 FEED_SEPARATOR = "-" * 40
 MAX_LENGTH_FEED_TITLE_PRINT = 50
 MAX_CONCURRENT_TASKS = 15
-CACHE_MAX_AGE_SECONDS = 600  # 10 minutes
 STALE_DAYS_THRESHOLD = 30
 PRINT_RSS_PROCESSING_STATUS = False
 SINGLE_FEED_CHECK = None
@@ -80,8 +78,6 @@ OUTPUT_FORMAT = None
 ALIGN_START_TO_MIDNIGHT = False
 ALIGN_END_TO_MIDNIGHT = False
 HTML_IMG = False
-USE_CACHE = True
-VALIDATE_CACHE = False
 MAX_ARTICLES = None
 
 # Keys used in RSS feed entries
@@ -166,8 +162,6 @@ def build_user_options():
         "PRINT_RETRIEVED": UserOption("PRINT_RETRIEVED", PRINT_RETRIEVED, "print_retrieved", "print-retrieved"),
         "PRINT_SKIPPED": UserOption("PRINT_SKIPPED", PRINT_SKIPPED, "print_skipped", "print-skipped"),
         "ORDER_BY": UserOption("ORDER_BY", ORDER_BY, "order_by", "order-by"),
-        "USE_CACHE": UserOption("USE_CACHE", USE_CACHE, "use_cache", "use-cache"),
-        "VALIDATE_CACHE": UserOption("VALIDATE_CACHE", VALIDATE_CACHE, "validate_cache", "validate-cache"),
         "CHECK_FEEDS": UserOption("CHECK_FEEDS", CHECK_FEEDS, "check_feeds", "check-feeds", cli_only=True),
         "PRINT_RSS_PROCESSING_STATUS": UserOption("PRINT_RSS_PROCESSING_STATUS", PRINT_RSS_PROCESSING_STATUS, "print_rss_processing_status", "print-rss-processing-status"),
         "SINGLE_FEED_CHECK": UserOption("SINGLE_FEED_CHECK", SINGLE_FEED_CHECK, "single_feed_check", "single-feed-check", cli_only=True),
