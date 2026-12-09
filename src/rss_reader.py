@@ -398,8 +398,8 @@ def process_freshrss_api(
 
                 feed_title = freshrss_ids[freshrss_id]
 
-                feed_url = next(
-                    feed[1] for feed in freshrss_feeds
+                original_url = next(
+                    feed[2] for feed in freshrss_feeds
                     if feed[0] == feed_title
                 )
 
@@ -408,13 +408,19 @@ def process_freshrss_api(
                 recent, skipped = process_feed_entries(
                     converted_feed,
                     feed_title,
-                    feed_url,
+                    original_url,
                     options.start_date,
                     options.end_date,
                     options.max_articles,
                     options.max_length_description,
                     options.feed_rules,
                 )
+
+
+                # Annotate with feed metadata
+                for entry in recent + skipped:
+                    entry[FEED_TITLE_KEY] = feed_title
+                    entry[FEED_URL_KEY] = original_url
 
                 all_entries.extend(recent)
                 skipped_entries.extend(skipped)
