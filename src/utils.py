@@ -20,7 +20,7 @@ import html
 import os
 import re
 import unicodedata
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional
 
 import tldextract
@@ -46,6 +46,7 @@ from .config import (
     PUBLISHED_DATE_KEY,
     PUBLISHED_PARSED_KEY,
     SKIPPED_REASON,
+    SOURCE_NAME_KEY,
     SUMMARY_KEY,
     TAGS_KEY,
     TITLE_KEY,
@@ -163,6 +164,7 @@ def clean_articles(articles: list[dict], max_length_description: int) -> list[di
         tags = article.get(TAGS_KEY, [])
         entry_id = article.get(ID_KEY, '') or ''
         updated = article.get(UPDATED_KEY, '') or ''
+        source_name = article.get(SOURCE_NAME_KEY, '') or ''
 
         cleaned_article = {
             TITLE_KEY: truncate_string(title.strip(), MAX_LENGTH_TITLE),
@@ -174,7 +176,8 @@ def clean_articles(articles: list[dict], max_length_description: int) -> list[di
             UPDATED_KEY: updated,
             FEED_URL_KEY: truncate_string(feed_url.strip(), MAX_LENGTH_FEED_URL),
             CHANNEL_IMAGE_KEY: truncate_string(channel_image.strip(), MAX_LENGTH_CHANNEL_IMAGE),
-            PUBLISHED_DATE_KEY: published_date  # Keep unmodified
+            PUBLISHED_DATE_KEY: published_date,  # Keep unmodified
+            SOURCE_NAME_KEY: source_name,
         }
 
         if skipped_reason is not None:

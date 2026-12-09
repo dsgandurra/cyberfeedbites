@@ -10,20 +10,20 @@ CyberFeedBites is designed for scenarios where a lightweight, cybersecurity-focu
 
 - Collects and processes cybersecurity news from various RSS feeds.  
 - Includes a customisable OPML file with a list of curated cybersecurity RSS sources.  
-- Generates HTML, JSON and CSV files with news titles, brief descriptions, and links to articles, sorted by date, providing an overview of the latest cybersecurity news.  
+- Can generate HTML, JSON and CSV reports with news titles, brief descriptions, and links to articles, sorted by date.
 - Filters retrieved feed entries by a configurable publication date range.
 - Supports configurable global and feed-specific article filtering rules based on title, link, description, author and tags.
 - Supports case-insensitive matching with `contains`, `starts_with` and `has_term` operators.
 - Supports quick RSS feed health checks without downloading all articles.
 - Supports asynchronous HTTP fetching using `aiohttp` for improved performance.
+- Supports optional article retrieval through the FreshRSS Google Reader API, while retaining traditional RSS retrieval as the default.
 
 ## Quick Start
-CyberFeedBites is ready to use once dependencies are installed. To run it as is, follow these steps to fetch the latest 24-hour articles from the sources listed in the provided `cybersecnews-sources.opml` file and generate a summary as HTML, JSON and CSV files saved in the `cyberfeedbites/data/html_reports/` and `cyberfeedbites/data/csv_reports/` directories:
+CyberFeedBites is ready to use once dependencies are installed. To run it as is, follow these steps to fetch the latest 24-hour articles from the sources listed in the provided `cybersecnews-sources.opml` file and process the retrieved articles. By default, no output files are generated.
 
 1. Clone the repository: `git clone https://github.com/dsgandurra/cyberfeedbites.git`
 2. Install dependencies: `pip install -r cyberfeedbites/requirements.txt`
 3. Run CyberFeedBites with default options: `python -m cyberfeedbites.src.main`
-4. Check the generated HTML file in the `cyberfeedbites/data/html_reports/` directory.
 
 ## Installation
 
@@ -44,7 +44,7 @@ CyberFeedBites is ready to use once dependencies are installed. To run it as is,
    On **Windows**:
    ```bash
    python -m venv myenv
-   .\myenv\Scripts\activate
+   .\myenv\Scripts\Activate.ps1
    ```
    
 3. Install the required dependencies:
@@ -60,7 +60,7 @@ Dependencies are defined in requirements.txt.
 Run CyberFeedBites with optional parameters:
 
   ```bash
-  python -m cyberfeedbites.src.main [-h] [--start START] [--end END] [--max-articles MAX_ARTICLES] [--opml-filename OPML_FILENAME] [--output-format [OUTPUT_FORMAT]] [--output-html-folder OUTPUT_HTML_FOLDER] [--output-csv-folder OUTPUT_CSV_FOLDER] [--output-json-folder OUTPUT_JSON_FOLDER] [--align-start-to-midnight ALIGN_START_TO_MIDNIGHT] [--align-end-to-midnight ALIGN_END_TO_MIDNIGHT] [--html-img HTML_IMG] [--max-length-description MAX_LENGTH_DESCRIPTION] [--print-retrieved PRINT_RETRIEVED] [--print-skipped PRINT_SKIPPED] [--order-by {date,title_date}] [--check-feeds CHECK_FEEDS] [--print-rss-processing-status PRINT_RSS_PROCESSING_STATUS] [--settings-yaml SETTINGS_YAML] [--single-feed-check FEED_URL] [--feed-rules-file FEED_RULES_FILE]
+  python -m cyberfeedbites.src.main [-h] [--start START] [--end END] [--max-articles MAX_ARTICLES] [--opml-filename OPML_FILENAME] [--output-format [OUTPUT_FORMAT]] [--output-html-folder OUTPUT_HTML_FOLDER] [--output-csv-folder OUTPUT_CSV_FOLDER] [--output-json-folder OUTPUT_JSON_FOLDER] [--align-start-to-midnight ALIGN_START_TO_MIDNIGHT] [--align-end-to-midnight ALIGN_END_TO_MIDNIGHT] [--html-img HTML_IMG] [--max-length-description MAX_LENGTH_DESCRIPTION] [--print-retrieved PRINT_RETRIEVED] [--print-skipped PRINT_SKIPPED] [--order-by {date,title_date}] [--check-feeds CHECK_FEEDS] [--print-rss-processing-status PRINT_RSS_PROCESSING_STATUS] [--settings-yaml SETTINGS_YAML] [--single-feed-check FEED_URL] [--feed-rules-file FEED_RULES_FILE] [--use-freshrss-api USE_FRESHRSS_API] [--return-raw-json RETURN_RAW_JSON]
   ```
 
 - `--start`: Start day offset (days ago) to look back from today. Default is `1`.
@@ -83,6 +83,8 @@ Run CyberFeedBites with optional parameters:
 - `--settings-yaml`: Path to a YAML configuration file. Default is `data/config/settings.yaml`.
 - `--single-feed-check FEED_URL`: Perform a quick health check for a single RSS feed URL. Provide the feed URL as an argument.
 - `--feed-rules-file`: Path to the YAML file containing global and feed-specific filtering rules. Default is `data/config/feed_rules.yaml`.
+- `--use-freshrss-api`: Use the FreshRSS Google Reader API to retrieve articles. Accepts `True` or `False`. Default is `False`. When enabled, FreshRSS credentials must be configured in the OPML file using variables that reference credentials stored in the system keyring (e.g. `${FRESHRSS_API}`, `${FRESHRSS_HOST}` and `${FRESHRSS_USERNAME}`). These variable names must match the corresponding credentials stored in the keyring. By default, credentials are looked up in the `cyberfeedbites` keyring service.
+- `--return-raw-json`: Return the raw JSON data generated by CyberFeedBites instead of the standard return value. Accepts `True` or `False`. Default is `False`.
 
 Examples:
 - Fetch news from the last 1 day (default):
@@ -154,11 +156,9 @@ Global rules apply to every feed. Feed-specific rules are added to global rules.
 
 If no filtering rules are configured, all articles are retained.
 
-Use --dry-run to preview which articles match the ignore rules. Matching articles are reported but are not skipped.
-
 ## Output
 
-The resulting HTML, JSON and CSV files contain feed entries whose publication dates fall within the configured date range. They will be saved in the `data/html_reports`, `data/json_reports`, and `data/csv_reports` folders, respectively. The filenames will be in the following format:
+When requested through `--output-format`, the generated files contain feed entries whose publication dates fall within the configured date range. They are saved in the corresponding output folders (`data/html_reports`, `data/json_reports`, and `data/csv_reports`). By default, no output files are generated. The filenames will be in the following format:
 
 - <prefix>_YYYY-MM-DD_HH-MM-SS.html
 - <prefix>_YYYY-MM-DD_HH-MM-SS.json
@@ -193,11 +193,11 @@ Each CSV file contains a table with the following columns:
 
 ## Sample OPML File
 
-The repository includes a sample OPML file (`cyberfeedbites/data/rss_sources/cybersecnews-sources.opml`) containing a curated list of relevant RSS sources. You can edit this file to add or remove RSS feed URLs according to your preferences or use a custom OPML file by passing its path via the `--opml-filename` option.
+The repository includes a sample OPML file (`/data/rss_sources/cybersecnews-sources.opml`) containing a curated list of relevant RSS sources. You can edit this file to add or remove RSS feed URLs according to your preferences or use a custom OPML file by passing its path via the `--opml-filename` option.
 
 ## OPML File Structure
 
-CyberFeedBites expects **each OPML file to include only one top-level `<outline>` element** (i.e., one section or feed group, e.g., `<outline text="Cybersecurity News" title="Cybersecurity News Feeds" category="Cybersecurity News">`). Based on this, the program generates report files (HTML, JSON, CSV) using the top-level outline's `category` attribute (or `text`, if missing) as the filename prefix. If multiple top-level outlines are present in one OPML file, only the first will be processed; others will be ignored. Hence, to organise feeds into multiple categories or sections, split them into separate OPML files—one per category—and run CyberFeedBites separately for each. This keeps the program simple and avoids handling multiple output files or combined reports, while allowing different look-back periods for different categories or sections.
+CyberFeedBites expects **each OPML file to include only one top-level `<outline>` element** (i.e., one section or feed group, e.g., `<outline text="Cybersecurity News" title="Cybersecurity News Feeds" category="Cybersecurity News">`). Based on this, the program uses the top-level outline's `category` attribute (or `text`, if missing) as the filename prefix when generating reports. If multiple top-level outlines are present in one OPML file, only the first will be processed; others will be ignored. Hence, to organise feeds into multiple categories or sections, split them into separate OPML files—one per category—and run CyberFeedBites separately for each. This keeps the program simple and avoids handling multiple output files or combined reports, while allowing different look-back periods for different categories or sections.
 
 **Important:** CyberFeedBites expects **only one top-level `<outline>` element per OPML file**. The program uses the `category` attribute (or `text` if missing) of this top-level outline for filenames. If multiple top-level outlines exist, only the first is processed; others are ignored.
 

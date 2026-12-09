@@ -81,6 +81,8 @@ ALIGN_START_TO_MIDNIGHT = False
 ALIGN_END_TO_MIDNIGHT = False
 HTML_IMG = False
 MAX_ARTICLES = None
+USE_FRESHRSS_API = False
+RETURN_RAW_JSON = False
 
 # Keys used in RSS feed entries
 SUMMARY_KEY = "summary"
@@ -111,7 +113,19 @@ HREF_KEY = "href"
 URL_KEY = "url"
 CATEGORY_KEY = "category"
 CONTENT_KEY = "content"
+ENCLOSURES_KEY = "enclosures"
+SOURCE_NAME_KEY = "source_name"
 KEYRING_ADDRESS = "cyberfeedbites"
+
+# FreshRSS Params
+FRESHRSS_TOKEN_API_KEY = "freshrss_token_api"
+FRESHRSS_HOST_KEY = "freshrss_host"
+FRESHRSS_USERNAME_KEY = "freshrss_username"
+FRESHRSS_ARTICLES_LIMIT = 1000
+FRESHRSS_API_PATH = "/api/greader.php"
+FRESHRSS_LOGIN_PATH = "/accounts/ClientLogin"
+FRESHRSS_READING_LIST_PATH = "/reader/api/0/stream/contents/reading-list"
+FRESHRSS_ID_KEY = "freshrss_id"
 
 # Timezone
 TIMEZONE_PRINT = "UTC"
@@ -171,4 +185,6 @@ def build_user_options():
         "MAX_CONCURRENT_TASKS": UserOption("MAX_CONCURRENT_TASKS", MAX_CONCURRENT_TASKS, "max_concurrent_tasks", None, yaml_only=True),
         "FEED_RULES_FILE": UserOption("FEED_RULES_FILE", FEED_RULES_FILE, "feed_rules_file", "feed-rules-file"),
         "MAX_ARTICLES": UserOption("MAX_ARTICLES", MAX_ARTICLES, "max_articles", "max-articles"),
+        "USE_FRESHRSS_API": UserOption("USE_FRESHRSS_API", USE_FRESHRSS_API, "use_freshrss_api", "use-freshrss-api"),
+        "RETURN_RAW_JSON": UserOption("RETURN_RAW_JSON", RETURN_RAW_JSON, "return_raw_json", "return-raw-json",),
     }

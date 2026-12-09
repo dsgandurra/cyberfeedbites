@@ -19,15 +19,21 @@
 import asyncio
 import os
 import re
+import ssl
+import time
 import xml.etree.ElementTree as ET
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from urllib.parse import urlparse
 
 import aiohttp
 import feedparser
 import keyring
+import requests
+import truststore
+from requests.adapters import HTTPAdapter
 
 from .config import (
     AUTHOR_KEY,
@@ -36,9 +42,18 @@ from .config import (
     CHANNEL_IMAGE_KEY,
     DEFAULT_REQUEST_HEADERS,
     DESCRIPTION_KEY,
+    ENCLOSURES_KEY,
     FEED_DOWNLOAD_CHUNK_SIZE,
     FEED_TITLE_KEY,
     FEED_URL_KEY,
+    FRESHRSS_API_PATH,
+    FRESHRSS_ARTICLES_LIMIT,
+    FRESHRSS_HOST_KEY,
+    FRESHRSS_ID_KEY,
+    FRESHRSS_LOGIN_PATH,
+    FRESHRSS_READING_LIST_PATH,
+    FRESHRSS_TOKEN_API_KEY,
+    FRESHRSS_USERNAME_KEY,
     HREF_KEY,
     HTTP_REQUEST_TIMEOUT,
     ICON_KEY,
@@ -53,14 +68,15 @@ from .config import (
     MAX_LENGTH_DESCRIPTION,
     OUTLINE_KEY,
     PUBLISHED_DATE_KEY,
+    PUBLISHED_PARSED_KEY,
     SKIPPED_REASON,
+    SOURCE_NAME_KEY,
     STALE_DAYS_THRESHOLD,
     TAGS_KEY,
     TERM_KEY,
     TEXT_KEY,
     TITLE_KEY,
     UPDATED_KEY,
-    UPDATED_PARSED_KEY,
     URL_KEY,
     XMLURL_KEY,
 )
@@ -81,26 +97,79 @@ class FeedOptions:
     max_length_description: int
     print_rss_processing_status: bool
     feed_rules: dict
+    use_freshrss_api: bool
 
 def process_rss_feed(opml_filename: str, options: FeedOptions):
     """Handles the RSS feed processing asynchronously via run_feeds."""
+
     try:
-        feeds, icon_map, opml_text, opml_title, opml_category = read_opml(opml_filename)
+        (
+            feeds,
+            icon_map,
+            opml_text,
+            opml_title,
+            opml_category,
+            freshrss_ids,
+        ) = read_opml(opml_filename)
+        if options.use_freshrss_api:
+            tree = ET.parse(opml_filename)
+            root = tree.getroot()
+            body = root.find(BODY_KEY)
+            top_outline = body.find(OUTLINE_KEY) if body is not None else None
+
+            if top_outline is None:
+                raise ValueError("Missing OPML header configuration.")
+
+            freshrss_token_api = resolve_vars_opml(
+                top_outline.attrib.get(FRESHRSS_TOKEN_API_KEY)
+            )
+            freshrss_host = resolve_vars_opml(
+                top_outline.attrib.get(FRESHRSS_HOST_KEY)
+            )
+            freshrss_username = resolve_vars_opml(
+                top_outline.attrib.get(FRESHRSS_USERNAME_KEY)
+            )
+
+            if not all((freshrss_token_api, freshrss_host, freshrss_username)):
+                raise ValueError("Incomplete FreshRSS API configuration.")
+
     except FileNotFoundError as e:
-        raise FileNotFoundError(f"The OPML file '{opml_filename}' does not exist.") from e
+        raise FileNotFoundError(
+            f"The OPML file '{opml_filename}' does not exist."
+        ) from e
     except ET.ParseError as e:
         msg = f"The OPML file '{opml_filename}' is not well-formed XML: {e}"
         raise ET.ParseError(msg) from e
     except Exception as e:
-        raise RuntimeError(f"Error reading OPML file '{opml_filename}': {e}") from e
-  
+        raise RuntimeError(
+            f"Error reading OPML file '{opml_filename}': {e}"
+        ) from e
+
     validate_feed_rule_names(feeds, options.feed_rules)
 
-    all_entries, skipped_entries, errors = asyncio.run(
-        process_all_feeds(feeds, options)
+    if options.use_freshrss_api:
+        all_entries, skipped_entries, errors = process_freshrss_api(
+            feeds,
+            freshrss_ids,
+            options,
+            freshrss_host,
+            freshrss_username,
+            freshrss_token_api,
+        )
+    else:
+        all_entries, skipped_entries, errors = asyncio.run(
+            process_all_feeds(feeds, options)
+        )
+
+    return (
+        all_entries,
+        skipped_entries,
+        icon_map,
+        opml_text,
+        opml_title,
+        opml_category,
+        errors,
     )
-    
-    return all_entries, skipped_entries, icon_map, opml_text, opml_title, opml_category, errors
 
 def resolve_vars_opml(url):
     matches = re.findall(r"\$\{([^}]+)\}", url or "")
@@ -111,37 +180,303 @@ def resolve_vars_opml(url):
         if value:
             url = url.replace(f"${{{var}}}", value)
         else:
-            print(f"Error retrieving {var} from keyring")
+            raise ValueError(
+                f"Credential '{var}' not found in keyring."
+            )
 
     return url
 
+class TruststoreSSLAdapter(HTTPAdapter):
+    """Use the Windows certificate store for HTTPS connections."""
+
+    def __init__(self, *args, **kwargs):
+        self.ssl_context = truststore.SSLContext(
+            ssl.PROTOCOL_TLS_CLIENT
+        )
+        super().__init__(*args, **kwargs)
+
+    def init_poolmanager(self, connections, maxsize, block=False, **kwargs):
+        kwargs["ssl_context"] = self.ssl_context
+        return super().init_poolmanager(
+            connections,
+            maxsize,
+            block=block,
+            **kwargs,
+        )
+
+def authenticate_freshrss(host, username, password):
+    """Authenticate against FreshRSS and return an authenticated session."""
+
+    freshrss_url = f"{host.rstrip('/')}{FRESHRSS_API_PATH}"
+    login_url = f"{freshrss_url}{FRESHRSS_LOGIN_PATH}"
+
+    session = requests.Session()
+    session.mount("https://", TruststoreSSLAdapter())
+
+    response = session.post(
+        login_url,
+        data={
+            "Email": username,
+            "Passwd": password,
+        },
+        timeout=HTTP_REQUEST_TIMEOUT,
+    )
+    response.raise_for_status()
+
+    auth = next(
+        line.split("=", 1)[1]
+        for line in response.text.splitlines()
+        if line.startswith("Auth=")
+    )
+
+    session.headers.update({
+        "Authorization": f"GoogleLogin auth={auth}"
+    })
+
+    return session, freshrss_url
+
+def fetch_freshrss_articles(session, freshrss_url, start_date):
+    """Retrieve articles from the FreshRSS aggregated reading list."""
+
+    # Move the API start time one day backwards to avoid missing articles
+    # published within the requested date range but crawled by FreshRSS
+    # before its beginning, since the API's "ot" parameter filters by
+    # crawl time rather than publication time.
+    timestamp = int((start_date - timedelta(days=1)).timestamp())
+    reading_list_url = f"{freshrss_url}{FRESHRSS_READING_LIST_PATH}"
+
+    response = session.get(
+        reading_list_url,
+        params={
+            "output": "json",
+            "ot": timestamp,
+            "n": FRESHRSS_ARTICLES_LIMIT,
+        },
+        timeout=HTTP_REQUEST_TIMEOUT,
+    )
+    response.raise_for_status()
+
+    data = response.json()
+
+    return data.get("items", []), data
+
+def group_freshrss_articles_by_feed(articles):
+    """Group FreshRSS articles by their originating feed."""
+
+    feeds_by_id = defaultdict(list)
+
+    for article in articles:
+        origin = article.get("origin", {})
+        stream_id = origin.get("streamId")
+
+        if stream_id:
+            feeds_by_id[stream_id].append(article)
+
+    return feeds_by_id
+
+def convert_freshrss_entry(article):
+    """Convert a FreshRSS article into the format expected by CyberFeedBites."""
+
+    published = article.get("published")
+
+    converted_tags = [
+        {TERM_KEY: category}
+        for category in article.get("categories", [])
+        if not category.startswith("user/-/")
+    ]
+
+    enclosure = article.get("enclosure", [])
+
+    if isinstance(enclosure, dict):
+        enclosure = [enclosure]
+
+    converted_enclosures = [
+        {
+            "href": item.get("href", item.get("url", "")),
+            "type": item.get("type", ""),
+            "length": item.get("length", ""),
+        }
+        for item in enclosure
+        if isinstance(item, dict)
+    ]
+
+    alternate = article.get("alternate", [])
+    canonical = article.get("canonical", [])
+
+    link = (
+        alternate[0].get("href", "")
+        if alternate
+        else canonical[0].get("href", "")
+        if canonical
+        else ""
+    )
+
+    summary = article.get("summary", {})
+    description = (
+        summary.get("content", "")
+        if isinstance(summary, dict)
+        else summary
+    )
+
+    converted_entry = {
+        TITLE_KEY: article.get("title", ""),
+        LINK_KEY: link,
+        DESCRIPTION_KEY: description,
+        AUTHOR_KEY: article.get("author", ""),
+        TAGS_KEY: converted_tags,
+        ID_KEY: article.get("id", ""),
+        ENCLOSURES_KEY: converted_enclosures,
+        SOURCE_NAME_KEY: article.get("origin", {}).get("title", ""),
+    }
+
+    if published is not None:
+        converted_entry[PUBLISHED_PARSED_KEY] = time.gmtime(published)
+
+    return converted_entry
+
+def convert_freshrss_feed(feed_articles):
+    """Convert FreshRSS articles into a feed object compatible with feedparser."""
+
+    converted_entries = [
+        convert_freshrss_entry(article)
+        for article in feed_articles
+    ]
+
+    return SimpleNamespace(
+        feed={},
+        entries=converted_entries,
+    )
+
+def process_freshrss_api(
+    feeds,
+    freshrss_ids,
+    options,
+    freshrss_host,
+    freshrss_username,
+    freshrss_token_api,
+):
+    """Process OPML feeds using FreshRSS API and traditional RSS retrieval."""
+
+    # Separate feeds with and without FreshRSS IDs
+    freshrss_feeds = [
+        feed for feed in feeds
+        if feed[0] in freshrss_ids.values()
+    ]
+
+    traditional_feeds = [
+        feed for feed in feeds
+        if feed[0] not in freshrss_ids.values()
+    ]
+
+    all_entries = []
+    skipped_entries = []
+    errors = []
+
+    # Process FreshRSS feeds
+    if freshrss_feeds:
+        try:
+            session, freshrss_url = authenticate_freshrss(
+                freshrss_host,
+                freshrss_username,
+                freshrss_token_api,
+            )
+
+            articles, _ = fetch_freshrss_articles(
+                session,
+                freshrss_url,
+                options.start_date,
+            )
+
+            feeds_by_id = group_freshrss_articles_by_feed(articles)
+
+            for stream_id, feed_articles in feeds_by_id.items():
+
+                freshrss_id = stream_id.removeprefix("feed/")
+
+                if freshrss_id not in freshrss_ids:
+                    continue
+
+                feed_title = freshrss_ids[freshrss_id]
+
+                feed_url = next(
+                    feed[1] for feed in freshrss_feeds
+                    if feed[0] == feed_title
+                )
+
+                converted_feed = convert_freshrss_feed(feed_articles)
+
+                recent, skipped = process_feed_entries(
+                    converted_feed,
+                    feed_title,
+                    feed_url,
+                    options.start_date,
+                    options.end_date,
+                    options.max_articles,
+                    options.max_length_description,
+                    options.feed_rules,
+                )
+
+                all_entries.extend(recent)
+                skipped_entries.extend(skipped)
+
+        except Exception as e:
+            errors.append(("FreshRSS API", freshrss_host, e))
+            print(f"Error retrieving/processing FreshRSS API: {e}")
+
+    # Process feeds without FreshRSS IDs using traditional RSS
+    if traditional_feeds:
+        recent, skipped, traditional_errors = asyncio.run(
+            process_all_feeds(traditional_feeds, options)
+        )
+
+        all_entries.extend(recent)
+        skipped_entries.extend(skipped)
+        errors.extend(traditional_errors)
+
+    return all_entries, skipped_entries, errors
+
 def read_opml(file_path):
-    """Reads OPML file and extracts feed URLs and icons."""
+    """Reads OPML file and extracts feed URLs, icons and FreshRSS credentials."""
+
     if not os.path.exists(file_path):
         raise FileNotFoundError(f"The OPML file at {file_path} does not exist.")
-    
+
     tree = ET.parse(file_path)
     root = tree.getroot()
     body = root.find(BODY_KEY)
     top_outline = body.find(OUTLINE_KEY) if body is not None else None
+
     opml_text = top_outline.attrib.get(TEXT_KEY) if top_outline is not None else None
     opml_title = top_outline.attrib.get(TITLE_KEY) if top_outline is not None else None
     opml_category = top_outline.attrib.get(CATEGORY_KEY) if top_outline is not None else None
-    
+
     feeds = []
     icon_map = {}
-    
+    freshrss_ids = {}
+
     for outline in root.findall('.//outline[@xmlUrl]'):
         text = outline.attrib.get(TEXT_KEY)
         original_url = outline.attrib.get(XMLURL_KEY)
         resolved_url = resolve_vars_opml(original_url)
         icon = outline.attrib.get(ICON_URL_KEY)
+        freshrss_id = outline.attrib.get(FRESHRSS_ID_KEY)
+
         feeds.append((text, resolved_url, original_url))
-        
+
         if text and icon:
             icon_map[text] = icon
-    
-    return feeds, icon_map, opml_text, opml_title, opml_category
+
+        if freshrss_id:
+            freshrss_ids[freshrss_id] = text
+
+    return (
+        feeds,
+        icon_map,
+        opml_text,
+        opml_title,
+        opml_category,
+        freshrss_ids,
+    )
 
 def clean_feed_content(content):
     text = content.decode('utf-8', errors='ignore')
@@ -293,13 +628,6 @@ def process_feed_entries(
         feed_rules
     )
 
-    # Channel last updated date
-    channel_updated = feed.feed.get(UPDATED_PARSED_KEY)
-    if channel_updated:
-        channel_updated_date = datetime(*channel_updated[:6], tzinfo=timezone.utc)
-        if channel_updated_date < start_date:
-            return [], []
-
     # Channel image
     image_info = feed.feed.get(IMAGE_KEY) or feed.feed.get(ICON_KEY) or feed.feed.get(LOGO_KEY) or {}
     channel_image = None
@@ -315,7 +643,11 @@ def process_feed_entries(
 
     for entry in feed.entries:
         published_date = get_published_date(entry, fallback_to_now=False)
-        if not published_date or not (start_date <= published_date <= end_date):
+
+        if not published_date:
+            continue
+
+        if not (start_date <= published_date <= end_date):
             continue
 
         matching_rule = find_matching_feed_rule(
@@ -338,7 +670,8 @@ def process_feed_entries(
                 UPDATED_KEY: entry.get(UPDATED_KEY, ''),
                 PUBLISHED_DATE_KEY: published_date,
                 CHANNEL_IMAGE_KEY: channel_image,
-                SKIPPED_REASON: f"Feed rule: {rule_name}"
+                SKIPPED_REASON: f"Feed rule: {rule_name}",
+                SOURCE_NAME_KEY: entry.get(SOURCE_NAME_KEY, feedtitle),
             }
             skipped_articles.append(article_data)
             continue
@@ -356,7 +689,8 @@ def process_feed_entries(
             ID_KEY: entry.get(ID_KEY, ''),
             UPDATED_KEY: entry.get(UPDATED_KEY, ''),
             PUBLISHED_DATE_KEY: published_date,
-            CHANNEL_IMAGE_KEY: channel_image
+            CHANNEL_IMAGE_KEY: channel_image,
+            SOURCE_NAME_KEY: entry.get(SOURCE_NAME_KEY, feedtitle),
         }
 
         recent_articles.append(article_data)
@@ -489,7 +823,7 @@ def check_rss_health(opml_filename: str):
     Flags feeds as [STALE!] if the latest entry is older than STALE_DAYS_THRESHOLD.
     """
     try:
-        feeds, icon_map, opml_text, opml_title, opml_category = read_opml(opml_filename)
+        feeds, _, _, _, _, _ = read_opml(opml_filename)
     except FileNotFoundError as e:
         raise FileNotFoundError(f"The OPML file '{opml_filename}' does not exist.") from e
     except ET.ParseError as e:

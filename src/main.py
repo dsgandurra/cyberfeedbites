@@ -237,6 +237,20 @@ def parse_arguments(user_options, argv=None):
         help=f"Path to feed filtering rules YAML file. Default is '{user_options['FEED_RULES_FILE'].value}'."
     )
 
+    parser.add_argument(
+        f"--{user_options['USE_FRESHRSS_API'].cli_name}",
+        type=lambda value: value.lower() in ("true", "1", "yes"),
+        default=user_options['USE_FRESHRSS_API'].value,
+        help=f"Use FreshRSS API (True/False). Default is {user_options['USE_FRESHRSS_API'].value}."
+    )
+
+    parser.add_argument(
+        f"--{user_options['RETURN_RAW_JSON'].cli_name}",
+        type=lambda value: value.lower() in ("true", "1", "yes"),
+        default=user_options['RETURN_RAW_JSON'].value,
+        help=f"Return raw JSON data instead of only the exit code (True/False). Default is {user_options['RETURN_RAW_JSON'].value}."
+    )
+
     args = parser.parse_args(argv)
 
     if args.start < args.end:
@@ -313,7 +327,7 @@ def print_summary(
     print(f"Total execution time: {end_time - start_time:.2f} seconds")
     print(f"{FEED_SEPARATOR}")
 
-def run_cyberfeedbites(argv=None, return_raw_json=False):
+def run_cyberfeedbites(argv=None):
     try:
         user_options = build_user_options()
 
@@ -367,7 +381,10 @@ def run_cyberfeedbites(argv=None, return_raw_json=False):
             user_options['OUTPUT_FORMAT'].value = ",".join(fmt.strip().lower() for fmt in output_format_option.split(","))
 
         # 7. Run main logic
-        return run_main_logic(user_options, return_raw_json)
+        return run_main_logic(
+            user_options,
+            user_options["RETURN_RAW_JSON"].value
+        )
 
     except Exception as e:
         print(f"Error: {e}")
@@ -379,6 +396,7 @@ def run_main_logic(user_options, return_raw_json=False):
         opml_filename = user_options["OPML_FILENAME"].value
         feed_rules_file = user_options["FEED_RULES_FILE"].value
         feed_rules = load_feed_rules(feed_rules_file)
+        use_freshrss_api=user_options["USE_FRESHRSS_API"].value
 
         max_length_description = user_options["MAX_LENGTH_DESCRIPTION"].value
         max_articles = user_options["MAX_ARTICLES"].value
@@ -421,7 +439,8 @@ def run_main_logic(user_options, return_raw_json=False):
             max_articles=max_articles,
             max_length_description=max_length_description,
             print_rss_processing_status=print_rss_processing_status,
-            feed_rules=feed_rules
+            feed_rules=feed_rules,
+            use_freshrss_api=use_freshrss_api
         )
 
         try:
