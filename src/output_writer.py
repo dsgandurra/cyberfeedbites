@@ -19,6 +19,7 @@
 import csv
 import html
 import json
+import logging
 
 from .config import (
     AUTHOR_KEY,
@@ -39,6 +40,7 @@ from .config import (
 )
 from .utils import get_website_name, sanitize_for_html
 
+logger = logging.getLogger(__name__)
 
 def convert_feed_to_json_obj(posts, current_date, start_date, end_date, opml_text, opml_title, opml_category):
     """Converts RSS entries to a JSON-serialisable object."""
@@ -72,7 +74,7 @@ def convert_feed_to_json_obj(posts, current_date, start_date, end_date, opml_tex
         return data
 
     except Exception as e:
-        print(f"Error converting feed to JSON object: {e}")
+        logger.exception("Error converting feed to JSON object")
         return None
 
 def write_feed_to_json(data=None, posts=None, output_path=None, current_date=None, start_date=None, end_date=None, opml_text=None, opml_title=None, opml_category=None):
@@ -87,7 +89,7 @@ def write_feed_to_json(data=None, posts=None, output_path=None, current_date=Non
         with open(output_path, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2, ensure_ascii=False)
     except Exception as e:
-        print(f"Error writing {output_path}: {e}")
+        logger.exception("Error writing %s", output_path)
 
 def write_feed_to_html(posts_to_print, outfilename, start_date_str, end_date_str, icon_map, opml_text, opml_title, opml_category, order_by, include_images=True):
     """Writes all RSS feed entries to a HTML file."""
@@ -135,14 +137,14 @@ def write_feed_to_html(posts_to_print, outfilename, start_date_str, end_date_str
             opml_category=opml_category
         )
     except Exception as e:
-        print(f"Error loading or formatting template: {e}")
+        logger.exception("Error loading or formatting template")
         return
 
     try:
         with open(outfilename, 'w', encoding='utf-8', newline='') as file:
             file.write(html_output)
     except Exception as e:
-        print(f"Error writing output file: {e}")
+        logger.exception("Error writing output file")
 
 def write_feed_to_csv(posts_to_print, outfilename, start_date_str, end_date_str, opml_text, opml_title, opml_category):
     """Writes all RSS feed entries to a CSV file."""
@@ -191,4 +193,4 @@ def write_feed_to_csv(posts_to_print, outfilename, start_date_str, end_date_str,
             writer.writerow(csv_header)  # Write header
             writer.writerows(csv_rows)   # Write all rows
     except Exception as e:
-        print(f"Error writing CSV output file: {e}")
+        logger.exception("Error writing CSV output file")

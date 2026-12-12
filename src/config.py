@@ -137,6 +137,10 @@ TEXT_DATE_FORMAT_FILE_SHORT = "%Y-%m-%d"
 TEXT_DATE_FORMAT_PRINT = "%A, %d %B %Y %H:%M"
 TEXT_DATE_FORMAT_PRINT_SHORT = "%d %b %Y %H:%M"
 
+# Logging
+TECHNICAL_LOG_NAME = "cyberfeedbites"
+USER_LOG_NAME = "cyberfeedbites_user"
+
 class UserOption:
     def __init__(self, macro_name, default, yaml_name, cli_name, cli_only=False, yaml_only=False):
         self.macro_name = macro_name      # e.g., OUTPUT_HTML_FOLDER

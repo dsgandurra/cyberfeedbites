@@ -60,7 +60,29 @@ Dependencies are defined in requirements.txt.
 Run CyberFeedBites with optional parameters:
 
   ```bash
-  python -m cyberfeedbites.src.main [-h] [--start START] [--end END] [--max-articles MAX_ARTICLES] [--opml-filename OPML_FILENAME] [--output-format [OUTPUT_FORMAT]] [--output-html-folder OUTPUT_HTML_FOLDER] [--output-csv-folder OUTPUT_CSV_FOLDER] [--output-json-folder OUTPUT_JSON_FOLDER] [--align-start-to-midnight ALIGN_START_TO_MIDNIGHT] [--align-end-to-midnight ALIGN_END_TO_MIDNIGHT] [--html-img HTML_IMG] [--max-length-description MAX_LENGTH_DESCRIPTION] [--print-retrieved PRINT_RETRIEVED] [--print-skipped PRINT_SKIPPED] [--order-by {date,title_date}] [--check-feeds CHECK_FEEDS] [--print-rss-processing-status PRINT_RSS_PROCESSING_STATUS] [--settings-yaml SETTINGS_YAML] [--single-feed-check FEED_URL] [--feed-rules-file FEED_RULES_FILE] [--use-freshrss-api USE_FRESHRSS_API] [--return-raw-json RETURN_RAW_JSON]
+ python -m cyberfeedbites.src.main [-h]
+    [--start START]
+    [--end END]
+    [--max-articles MAX_ARTICLES]
+    [--opml-filename OPML_FILENAME]
+    [--output-format [OUTPUT_FORMAT]]
+    [--output-html-folder OUTPUT_HTML_FOLDER]
+    [--output-csv-folder OUTPUT_CSV_FOLDER]
+    [--output-json-folder OUTPUT_JSON_FOLDER]
+    [--align-start-to-midnight ALIGN_START_TO_MIDNIGHT]
+    [--align-end-to-midnight ALIGN_END_TO_MIDNIGHT]
+    [--html-img HTML_IMG]
+    [--max-length-description MAX_LENGTH_DESCRIPTION]
+    [--print-retrieved PRINT_RETRIEVED]
+    [--print-skipped PRINT_SKIPPED]
+    [--order-by {date,title_date}]
+    [--check-feeds CHECK_FEEDS]
+    [--print-rss-processing-status PRINT_RSS_PROCESSING_STATUS]
+    [--settings-yaml SETTINGS_YAML]
+    [--single-feed-check FEED_URL]
+    [--feed-rules-file FEED_RULES_FILE]
+    [--use-freshrss-api USE_FRESHRSS_API]
+    [--return-raw-json RETURN_RAW_JSON]
   ```
 
 - `--start`: Start day offset (days ago) to look back from today. Default is `1`.
@@ -140,16 +162,16 @@ feeds:
 ```
 Replace Example Feed with the exact feed name as it appears in the OPML file.
 
-Supported fields:
-- title
-- link
-- description
-- author
-- tags
-Supported operators:
-- contains: Matches if the field contains the specified substring.
-- starts_with: Matches if the field starts with the specified value.
-- has_term: Matches if all specified terms are present as complete words.
+- Supported fields:
+  - title
+  - link
+  - description
+  - author
+  - tags
+- Supported operators:
+  - contains: Matches if the field contains the specified substring.
+  - starts_with: Matches if the field starts with the specified value.
+  - has_term: Matches if all specified terms are present as complete words.
 Matching is case-insensitive.
 
 Global rules apply to every feed. Feed-specific rules are added to global rules.

@@ -17,11 +17,11 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 import argparse
+import logging
 import os
 import re
 import sys
 import time
-import traceback
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
@@ -38,6 +38,7 @@ from .config import (
     TEXT_DATE_FORMAT_JSON,
     TEXT_DATE_FORMAT_PRINT,
     TIMEZONE_PRINT,
+    USER_LOG_NAME,
     build_user_options,
 )
 from .output_writer import (
@@ -53,11 +54,15 @@ from .rss_reader import (
     process_rss_feed,
 )
 from .utils import (
+    configure_console_encoding,
     load_feed_rules,
     load_yaml_config,
     print_feed_details,
+    setup_logging,
 )
 
+logger = logging.getLogger(__name__)
+user_logger = logging.getLogger(USER_LOG_NAME)
 
 def validate_max_length_description(value):
     value = int(value)
@@ -281,17 +286,22 @@ def print_summary(
     end_time
 ):
     """Prints a summary of the run."""
-    print(f"{FEED_SEPARATOR}")
+    user_logger.info("%s", FEED_SEPARATOR)
 
-    print(f"Time range: {start_date_print} {TIMEZONE_PRINT} to {end_date_print} {TIMEZONE_PRINT}")
-    #print(f"OPML file: {opml_filename}")
+    user_logger.info(
+        "Time range: %s %s to %s %s",
+        start_date_print, TIMEZONE_PRINT, end_date_print, TIMEZONE_PRINT
+    )
 
     total_received = len(entries) + len(skipped_entries)
 
-    print(f"Articles received/retrieved/skipped: {total_received}/{len(entries)}/{len(skipped_entries)}")
+    user_logger.info(
+        "Articles received/retrieved/skipped: %s/%s/%s",
+        total_received, len(entries), len(skipped_entries)
+    )
 
     if print_retrieved_entries and entries:
-        print("========== RETRIEVED ARTICLES ==========")
+        user_logger.info("========== RETRIEVED ARTICLES ==========")
         grouped_entries = defaultdict(list)
         for entry in entries:
             key = (entry[FEED_TITLE_KEY], entry[FEED_URL_KEY])
@@ -302,7 +312,7 @@ def print_summary(
             print_feed_details(feedtitle, feed_url, articles)
 
     if print_skipped_entries and skipped_entries:
-        print("========== SKIPPED ARTICLES ==========")
+        user_logger.info("========== SKIPPED ARTICLES ==========")
         grouped_skipped_entries = defaultdict(list)
         for skipped in skipped_entries:
             key = (skipped[FEED_TITLE_KEY], skipped[FEED_URL_KEY])
@@ -313,28 +323,32 @@ def print_summary(
             print_feed_details(feedtitle, feed_url, articles)
 
     if html_outfilename:
-        print(f"HTML written to file: {html_outfilename}")
+        logger.info("HTML written to file: %s", html_outfilename)
     if csv_outfilename:
-        print(f"CSV written to file: {csv_outfilename}")
+        logger.info("CSV written to file: %s", csv_outfilename)
     if json_outfilename:
-        print(f"json written to file: {json_outfilename}")
+        logger.info("JSON written to file: %s", json_outfilename)
 
     if errors:
-        print("Feeds that failed to fetch:")
+        logger.info("Feeds that failed to fetch:")
         for feedtitle, feed_url, exception in errors:
-            print(f"\t- {feedtitle}: {feed_url}")
+            logger.info("\t- %s: %s", feedtitle, feed_url)
 
-    print(f"Total execution time: {end_time - start_time:.2f} seconds")
-    print(f"{FEED_SEPARATOR}")
+    user_logger.info("Total execution time: %.2f seconds", end_time - start_time)
+    user_logger.info("%s", FEED_SEPARATOR)
 
 def run_cyberfeedbites(argv=None):
+
+    configure_console_encoding()
+    setup_logging()
+
     try:
         user_options = build_user_options()
 
-        # 1. Parse CLI arguments
+        # Parse CLI arguments
         args = parse_arguments(user_options, argv)
 
-        # 2. Determine OPML file and any “check” flags
+        # Determine OPML file and any “check” flags
         check_feeds_flag = getattr(args, "check_feeds", False)
         single_feed_url = getattr(args, "single_feed_check", None)
 
@@ -347,16 +361,16 @@ def run_cyberfeedbites(argv=None):
             check_single_feed(single_feed_url)
             return 0
         
-        # 3. Load YAML config
+        # Load YAML config
         yaml_path = getattr(args, "settings_yaml", user_options["SETTINGS_YAML"].value)
         yaml_settings = load_yaml_config(yaml_path, user_options)
 
-        # 4. Update user_options from YAML
+        # Update user_options from YAML
         for option in user_options.values():
             if not option.cli_only and option.yaml_name in yaml_settings:
                 option.set_from_yaml(yaml_settings)
 
-        # 5. Override user_options with CLI arguments if explicitly passed
+        # Override user_options with CLI arguments if explicitly passed
         cli_args = argv if argv is not None else sys.argv[1:]
         cli_flags = {arg.split("=")[0] for arg in cli_args if arg.startswith("--")}
 
@@ -366,29 +380,19 @@ def run_cyberfeedbites(argv=None):
                 if cli_flag in cli_flags:
                     option.value = getattr(args, option.yaml_name)
 
-        # 6. Print resolved values
-        """ for option in user_options.values():
-            if option.yaml_only:
-                # Print only if YAML actually changed it
-                if option.value != option.default:
-                    print(f"{option.macro_name}: {option.value}")
-            else:
-                print(f"{option.macro_name}: {option.value}") """
-
-        # 7. Ensure OUTPUT_FORMAT is lowercased and comma-separated
+        # Ensure OUTPUT_FORMAT is lowercased and comma-separated
         output_format_option = user_options['OUTPUT_FORMAT'].value
         if output_format_option:
             user_options['OUTPUT_FORMAT'].value = ",".join(fmt.strip().lower() for fmt in output_format_option.split(","))
 
-        # 7. Run main logic
+        # Run main logic
         return run_main_logic(
             user_options,
             user_options["RETURN_RAW_JSON"].value
         )
 
-    except Exception as e:
-        print(f"Error: {e}")
-        traceback.print_exc()
+    except Exception:
+        logger.exception("Error")
         return 1
 
 def run_main_logic(user_options, return_raw_json=False):
@@ -449,7 +453,7 @@ def run_main_logic(user_options, return_raw_json=False):
                 feed_options
             )
         except ValueError as e:
-            print(f"ERROR: {e}")
+            logger.error("ERROR: %s", e)
             return
 
         base = opml_category or opml_text
@@ -542,9 +546,8 @@ def run_main_logic(user_options, return_raw_json=False):
             end_time=end_time
         )
 
-    except Exception as e:
-        print(f"Error: {e}")
-        traceback.print_exc()
+    except Exception:
+        logger.exception("Error")
         return 1
 
     if return_raw_json:

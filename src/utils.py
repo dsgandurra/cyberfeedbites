@@ -17,10 +17,12 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 import html
+import logging
 import os
 import re
+import sys
 import unicodedata
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
 import tldextract
@@ -32,7 +34,6 @@ from .config import (
     CHANNEL_IMAGE_KEY,
     CONTENT_KEY,
     DESCRIPTION_KEY,
-    FEED_SEPARATOR,
     FEED_URL_KEY,
     ID_KEY,
     LINK_KEY,
@@ -52,8 +53,11 @@ from .config import (
     TITLE_KEY,
     UPDATED_KEY,
     UPDATED_PARSED_KEY,
+    USER_LOG_NAME,
 )
 
+logger = logging.getLogger(__name__)
+user_logger = logging.getLogger(USER_LOG_NAME)
 _WHITESPACE_RE = re.compile(r"\s+", re.UNICODE)
 
 def normalise_text(text: str) -> str:
@@ -102,7 +106,7 @@ def html_to_plain_text(html_str):
         return soup.get_text()
 
     except Exception as e:
-        print(f"Error converting HTML to plain text: {e}")
+        logger.exception("Error converting HTML to plain text")
         return ""
 
 def truncate_string(text, max_length):
@@ -199,15 +203,13 @@ def get_website_name(url):
         # domain + suffix forms the registered domain
         return ext.domain + '.' + ext.suffix
     except Exception as e:
-        print(f"Error parsing URL {url}: {e}")
+        logger.exception("Error parsing URL %s", url)
         return "Unknown"
 
 def print_feed_details(feedtitle, feed_url, recent_articles):
-    print(f"{FEED_SEPARATOR}")
-    print(f"[{feedtitle}] [{feed_url}]")
+    user_logger.info("[%s] [%s]", feedtitle, feed_url)
 
     if recent_articles:
-        print(f"{FEED_SEPARATOR}")
         for article in recent_articles:
             article = article.copy()
             article[DESCRIPTION_KEY] = truncate_string(
@@ -220,16 +222,14 @@ def print_feed_details(feedtitle, feed_url, recent_articles):
             )
             print_article(article)
 
-    print(f"{FEED_SEPARATOR}")
-
 def print_article(entry):
     title = html.unescape(entry.get(TITLE_KEY, ""))
     description = html.unescape(entry.get(DESCRIPTION_KEY, ""))
 
     if not entry.get(SKIPPED_REASON):
-        print(f"\t[{title}] [{description}] [{entry[PUBLISHED_DATE_KEY]}]")
+        user_logger.info("\t[%s] [%s] [%s]", title, description, entry[PUBLISHED_DATE_KEY])
     else:
-        print(f"\t[{title}] [{description}] [{entry[PUBLISHED_DATE_KEY]}] [{entry[SKIPPED_REASON]}]")
+        user_logger.info("\t[%s] [%s] [%s] [%s]", title, description, entry[PUBLISHED_DATE_KEY], entry[SKIPPED_REASON])
 
 def format_title_for_print(title):
     if len(title) > MAX_LENGTH_FEED_TITLE_PRINT:
@@ -250,14 +250,14 @@ def load_yaml_config(
     result: Dict[str, Any] = {}
 
     if not path:
-        print("No YAML path provided; using defaults.")
+        logger.info("No YAML path provided; using defaults.")
         return result
 
     expanded = os.path.expanduser(path)
     abspath = os.path.abspath(expanded)
 
     if not os.path.isfile(abspath):
-        print(f"YAML file does not exist at: {abspath}; using defaults.")
+        logger.warning("YAML file does not exist at: %s; using defaults.", abspath)
         return result
 
     try:
@@ -278,12 +278,6 @@ def load_yaml_config(
                 )
 
         result.update(loaded)
-
-        # --- Debug info ---
-        """ print(f"Loaded YAML configuration from: {abspath}")
-        for key, value in loaded.items():
-            print(f"  {key}: {value}")
-        print(f"End loaded values from YAML file") """
 
         return result
 
@@ -399,3 +393,36 @@ def load_feed_rules(file_path):
         },
         "feeds": feeds_rules
     }
+
+def configure_console_encoding():
+    """Configure console output encoding when supported."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+
+
+def setup_logging():
+    """Configure CyberFeedBites logging."""
+
+    # Technical logging
+    root_logger = logging.getLogger()
+    root_logger.setLevel(logging.INFO)
+
+    if not root_logger.handlers:
+        technical_handler = logging.StreamHandler(sys.stderr)
+        technical_handler.setFormatter(
+            logging.Formatter(
+                "%(asctime)s | %(levelname)s | %(name)s | %(message)s"
+            )
+        )
+        root_logger.addHandler(technical_handler)
+
+    # User-facing logging
+    user_logger = logging.getLogger(USER_LOG_NAME)
+    user_logger.setLevel(logging.INFO)
+    user_logger.propagate = False
+
+    if not user_logger.handlers:
+        user_handler = logging.StreamHandler(sys.stdout)
+        user_handler.setFormatter(logging.Formatter("%(message)s"))
+        user_logger.addHandler(user_handler)

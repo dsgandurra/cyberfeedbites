@@ -17,6 +17,7 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 import asyncio
+import logging
 import os
 import re
 import ssl
@@ -44,6 +45,7 @@ from .config import (
     DESCRIPTION_KEY,
     ENCLOSURES_KEY,
     FEED_DOWNLOAD_CHUNK_SIZE,
+    FEED_SEPARATOR,
     FEED_TITLE_KEY,
     FEED_URL_KEY,
     FRESHRSS_API_PATH,
@@ -88,6 +90,7 @@ from .utils import (
     normalise_text,
 )
 
+logger = logging.getLogger(__name__)
 
 @dataclass
 class FeedOptions:
@@ -427,7 +430,7 @@ def process_freshrss_api(
 
         except Exception as e:
             errors.append(("FreshRSS API", freshrss_host, e))
-            print(f"Error retrieving/processing FreshRSS API: {e}")
+            logger.exception("Error retrieving/processing FreshRSS API")
 
     # Process feeds without FreshRSS IDs using traditional RSS
     if traditional_feeds:
@@ -523,9 +526,9 @@ def validate_feed_rule_names(feeds, feed_rules):
         normalised_name = configured_name.strip().lower()
 
         if normalised_name not in opml_feed_names:
-            print(
-                f"WARNING: Feed '{configured_name}' is configured in "
-                "feed_rules.yaml but was not found in the OPML file."
+            logger.warning(
+                "Feed '%s' is configured in feed_rules.yaml but was not found in the OPML file.",
+                configured_name
             )
 
     duplicate_names = {
@@ -709,10 +712,10 @@ def process_feed_entries(
         recent_articles = recent_articles[:max_articles]
 
     if feed_rule_skip_counts:
-        print(f"Feed rule matches for {feedtitle}:")
+        logger.info("Feed rule matches for %s:", feedtitle)
 
         for rule_name, count in sorted(feed_rule_skip_counts.items()):
-            print(f"  {rule_name}: {count}")
+            logger.info("  %s: %s", rule_name, count)
 
     recent_articles_cleaned = clean_articles(recent_articles, max_length_description)
     skipped_articles_cleaned = clean_articles(skipped_articles, max_length_description)
@@ -777,12 +780,18 @@ async def retrieve_and_process_feed(session, feedtitle, feed_url, original_url, 
             entry[FEED_URL_KEY] = original_url
 
         if options.print_rss_processing_status:
-            print(f"Processed {format_title_for_print(feedtitle)} {len(recent_articles)} article{'s' if len(recent_articles) != 1 else ''} \t [{len(skipped_articles)}]")
+            logger.info(
+                "Processed %s %s article%s \t [%s]",
+                format_title_for_print(feedtitle),
+                len(recent_articles),
+                "s" if len(recent_articles) != 1 else "",
+                len(skipped_articles)
+            )
 
         return recent_articles, skipped_articles, None
 
     except Exception as e:
-        print(f"Error retrieving/processing: {feedtitle} ({original_url}): {e}")
+        logger.exception("Error retrieving/processing: %s (%s)", feedtitle, original_url)
         return [], [], (feedtitle, original_url, e)
 
 
@@ -801,10 +810,11 @@ async def process_all_feeds(feeds, options: FeedOptions, max_concurrent=MAX_CONC
                     return await retrieve_and_process_feed(
                         session, feedtitle, feed_url, original_url, options
                     )
-            except Exception as e:
-                print(
-                    f"Error retrieving/processing: "
-                    f"{feedtitle} ({original_url}): {e}"
+            except Exception:
+                logger.exception(
+                    "Error retrieving/processing: %s (%s)",
+                    feedtitle,
+                    original_url
                 )
                 return [], [], (feedtitle, original_url, e)
 
@@ -835,7 +845,7 @@ def check_rss_health(opml_filename: str):
     except ET.ParseError as e:
         raise ET.ParseError(f"The OPML file '{opml_filename}' is not well-formed XML: {e}") from e
 
-    print(f"Checking file {opml_filename}")
+    logger.info("Checking file %s", opml_filename)
     now = datetime.now(timezone.utc)
 
     async def _check():
@@ -894,10 +904,16 @@ def check_rss_health(opml_filename: str):
                     else:
                         latest_str = "N/A"
 
-                    print(f"Processed {format_title_for_print(title):<40} {total_items} item{'s' if total_items != 1 else ''}  |  Last entry: {latest_str}")
+                    logger.info(
+                        "Processed %-40s %s item%s  |  Last entry: %s",
+                        format_title_for_print(title),
+                        total_items,
+                        "s" if total_items != 1 else "",
+                        latest_str
+                    )
 
                 except Exception as e:
-                    print(f"Error checking feed {title} ({original_url}): {e}")
+                    logger.exception("Error checking feed %s (%s)", title, original_url)
 
     asyncio.run(_check())
 
@@ -921,23 +937,23 @@ def check_single_feed(feed_url: str, feed_title: str = None):
         feed = await asyncio.to_thread(feedparser.parse, cleaned_content)
 
         if feed.bozo:
-            print(f"Feed parsing error: {feed.bozo_exception}")
+            logger.warning("Feed parsing error: %s", feed.bozo_exception)
             return
 
         feed_title_resolved = feed_title or feed.feed.get('title', feed_url)
         now = datetime.now(timezone.utc)
 
-        print("-" * 75)
-        print(f"VALID FEED: {feed_url}")
-        print(f"TYPE: {feed.version or 'Unknown'}")
-        print(f"HTTP: {http_status if http_status is not None else 'N/A'}")
-        print(f"ENTRIES: {len(feed.entries)}")
-        print(f"XML WARNING: {feed.bozo_exception if feed.bozo else 'None'}")
-        print("-" * 75)
-        print(f"Checking feed: {format_title_for_print(feed_title_resolved)}")
+        logger.info("%s", FEED_SEPARATOR)
+        logger.info("VALID FEED: %s", feed_url)
+        logger.info("TYPE: %s", feed.version or "Unknown")
+        logger.info("HTTP: %s", http_status if http_status is not None else "N/A")
+        logger.info("ENTRIES: %s", len(feed.entries))
+        logger.info("XML WARNING: %s", feed.bozo_exception if feed.bozo else "None")
+        logger.info("%s", FEED_SEPARATOR)
+        logger.info("Checking feed: %s", format_title_for_print(feed_title_resolved))
 
         if not feed.entries:
-            print("No entries found.")
+            logger.info("No entries found.")
             return
 
         for entry in feed.entries:
@@ -963,11 +979,11 @@ def check_single_feed(feed_url: str, feed_title: str = None):
             else:
                 latest_str = "N/A"
 
-            print(f"{latest_str} | {title}")
-            print(f"   AUTHOR: {author}")
-            print(f"   TAGS: {tags_str}")
-            print(f"   LINK: {link}")
-            print(f"   DESCRIPTION: {description or 'N/A'}")
+            logger.info("%s | %s", latest_str, title)
+            logger.info("   AUTHOR: %s", author)
+            logger.info("   TAGS: %s", tags_str)
+            logger.info("   LINK: %s", link)
+            logger.info("   DESCRIPTION: %s", description or "N/A")
 
         feed_link = feed.feed.get(LINK_KEY)
         if not feed_link:
@@ -976,9 +992,11 @@ def check_single_feed(feed_url: str, feed_title: str = None):
             feed_link = f"{parsed.scheme}://{parsed.netloc}" if parsed.netloc else feed_url
 
         # Print OPML-style outline
-        print(
-            f'\n<outline type="rss" text="{feed_title_resolved}" '
-            f'xmlUrl="{feed_url}" htmlUrl="{feed_link}" />'
+        logger.info(
+            '\n<outline type="rss" text="%s" xmlUrl="%s" htmlUrl="%s" />',
+            feed_title_resolved,
+            feed_url,
+            feed_link
         )
 
     asyncio.run(_fetch_and_print())
